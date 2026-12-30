@@ -1,0 +1,20 @@
+[package]
+name = "noded"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+aws-lc-rs.workspace = true
+bytes.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+stack-cell.workspace = true
+stack-identity.workspace = true
+stack-log.workspace = true
+stack-policy.workspace = true
+stack-runtime.workspace = true
+rusqlite.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+object_store = { version = "0.14.3", default-features = false, features = ["aws"] }
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }

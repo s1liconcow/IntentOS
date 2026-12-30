@@ -1,0 +1,51 @@
+#!/bin/sh
+# Builds everything the page serves into dist/web, or what tests/cluster.mjs needs (./build.sh native).
+# Needs: Rust with the wasm32-unknown-unknown and aarch64-unknown-linux-musl targets, cargo-zigbuild
+# (pip install ziglang cargo-zigbuild), and Node with npm.
+set -eu
+cd "$(dirname "$0")"
+UNKERNEL=0.3.0-261211-8c60aa6
+FZSTD=0.1.1
+
+for app in books desk; do (cd apps/$app && cargo build -q --release --target wasm32-unknown-unknown); done
+(cd tools/pack && cargo build -q --release)
+pack() { tools/pack/target/release/pack "apps/$1/target/wasm32-unknown-unknown/release/$1.wasm" "$2" "$3"; }
+
+if [ "${1:-}" = native ]; then
+  mkdir -p dist/native
+  cp apps/books/app.toml apps/books/schema.sql dist/native/
+  cp apps/desk/app.toml dist/native/desk.toml
+  cp apps/desk/schema.sql dist/native/desk.sql
+  for app in books desk; do pack $app "$(rustc -vV | sed -n 's/^host: //p')" dist/native/$app.cwasm; done
+  cargo build -q -p noded
+  exit
+fi
+
+cargo zigbuild -q --release --target aarch64-unknown-linux-musl -p noded
+rm -rf dist/web
+mkdir -p dist/web/vendor dist/npm
+cp -r web/* dist/web/
+cp apps/books/app.toml apps/books/schema.sql dist/web/
+cp apps/desk/app.toml dist/web/desk.toml
+cp apps/desk/schema.sql dist/web/desk.sql
+for app in books desk; do
+  pack $app aarch64-unknown-linux-musl dist/$app.cwasm
+  gzip -9nc dist/$app.cwasm > dist/web/$app.bin
+done
+gzip -9nc target/aarch64-unknown-linux-musl/release/noded > dist/web/noded.bin
+if [ ! -d dist/npm/node_modules/unkernel ]; then
+  npm install --silent --no-save --ignore-scripts --prefix dist/npm "unkernel@$UNKERNEL" "fzstd@$FZSTD"
+fi
+mkdir -p dist/web/vendor/unkernel
+cp -r dist/npm/node_modules/unkernel/dist/web.mjs dist/npm/node_modules/unkernel/dist/_chunks dist/npm/node_modules/unkernel/dist/unkernel.wasm \
+  dist/npm/node_modules/unkernel/THIRD-PARTY.md dist/web/vendor/unkernel/
+for f in LICENSE LICENSE-MIT; do cp "dist/npm/node_modules/unkernel/$f" "dist/web/vendor/unkernel/$f.txt"; done
+cp dist/npm/node_modules/fzstd/esm/index.mjs dist/web/vendor/fzstd.mjs
+
+# Everything but the page itself goes in a folder named for its contents. Caches may keep those files
+# for hours, and a new page must never run with an old script.
+cd dist/web
+v="v-$(find . -type f ! -name index.html ! -name 404.html | sort | xargs sha256sum | sha256sum | cut -c1-10)"
+mkdir "$v"
+for f in *; do case "$f" in index.html|404.html|v-*) ;; *) mv "$f" "$v/" ;; esac; done
+sed -i "s|\./style.css|./$v/style.css|; s|\./main.js|./$v/main.js|" index.html

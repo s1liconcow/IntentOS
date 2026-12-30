@@ -1,0 +1,57 @@
+package stack:app@0.1.0;
+
+interface types {
+  record command {
+    id: string,
+    name: string,
+    actor: string,
+    on-behalf-of: option<string>,
+    body: string,                       // JSON, already checked against the command's schema
+  }
+  record new-event { kind: string, object: string, effective-at: option<s64>, payload: string }
+  record event {
+    id: string, ordinal: u64, kind: string, version: u32, object: string,
+    actor: string, recorded-at: s64, effective-at: s64, payload: string,
+  }
+  record rejection { code: string, message: string }
+  variant value { null, integer(s64), text(string), bytes(list<u8>) }   // no floats, on purpose
+}
+
+/// Read-only SQL over this app's own tables, inside the current transaction.
+interface view {
+  use types.{value};
+  query: func(sql: string, params: list<value>) -> result<list<list<value>>, string>;
+}
+
+/// Writes to this app's own tables. Traps if called from anywhere but `apply` or `forget`.
+interface tables {
+  use types.{value};
+  execute: func(sql: string, params: list<value>) -> result<u64, string>;
+}
+
+/// Each call is recorded before its result is returned, so a restart replays it.
+interface steps {
+  now: func() -> s64;
+  random: func(len: u32) -> list<u8>;
+  sleep-until: func(at: s64);
+  send: func(cell: string, command: string, body: string) -> result<string, string>;
+  call: func(connection: string, request: string) -> result<string, string>;
+  ask: func(action: string, object: string, question: string, due: s64) -> result<string, string>;
+}
+
+world app {
+  use types.{command, new-event, event, rejection};
+  import view;
+  import tables;
+  export describe: func(object: string) -> result<string, rejection>;
+  export decide: func(cmd: command) -> result<list<new-event>, rejection>;
+  export apply: func(ev: event) -> result<_, string>;
+  export forget: func(ordinals: list<u64>) -> result<_, string>;
+  export answer: func(name: string, args: string) -> result<string, rejection>;
+}
+
+world workflow {
+  import view;
+  import steps;
+  export run: func(name: string, input: string) -> result<string, string>;
+}

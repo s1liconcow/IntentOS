@@ -1,0 +1,87 @@
+// What opens before something is signed off: a dry run by the node that would do it. It lists every rule that
+// bears on the action, who could do it, and whether a rule could approve it with nobody deciding.
+import { $, el, face, icon, money, nameOf, whois } from "./ui.js";
+import { P, appOf, check, ended, run } from "./platform.js";
+import { askColleague } from "./chat.js";
+import { openRules } from "./graph.js";
+import { helperOf } from "./seed.js";
+import { KINDS } from "./rules.js";
+
+
+/** The facts behind the decision, in words. */
+function facts(r, ask) {
+  const a = r.resource.attrs, me = whois(P.person);
+  if (r.action === "publish_app") {
+    const app = appOf(ask.body.app), m = app.draft, signs = m.kinds.flatMap((k) => k.steps ?? []).filter((s) => s.approve).length;
+    return `${nameOf(app.drafted_by)} drafted version ${app.draft_version} for ${nameOf(app.owner)}. It has ${m.kinds.reduce((n, k) => n + k.fields.length, 0)} fields and ${signs === 1 ? "one step that needs approval" : signs ? `${signs} steps that need approval` : "no approvals"}. Publishing puts it on everyone's dock.`;
+  }
+  const owner = nameOf((a.owner ?? a.requested_by)?.__entity.id), said = [];
+  if (!a.amount) said.push(`${owner} asked for this, and it has no cost.`);
+  else if (a.spends) {
+    const p = P.projects.find((p) => p.id === P.records.find((x) => x.id === r.resource.id)?.project), d = p?.meters.dollars;
+    said.push(`${owner} is asking for ${money(a.amount)}${p ? ` from ${p.name}, which has ${money(a.budget_left)} left` : ""}.`);
+    if (d && d.used + a.amount <= d.cap) said.push(`Approving it would take that budget to ${Math.round(((d.used + a.amount) / d.cap) * 100)}% used.`);
+    else if (d) said.push("That's more than the budget has.");
+  } else said.push(`${owner}'s deal is worth ${money(a.amount)}. It brings money in, so it draws on no budget.`);
+  if (a.amount) said.push(me.approval_limit ? `Your limit is ${money(me.approval_limit)}.` : "You don't have an approval limit.");
+  if (r.place === "abroad") said.push("You're travelling abroad.");
+  return said.join(" ");
+}
+
+function rule(c, i) {
+  const [mark, word] = c.forbids ? (c.met ? ["close", "Stops it"] : ["yes", "Clear"]) : c.met ? ["yes", "Allows it"] : ["none", "Doesn't apply to you"];
+  return el("li", { className: c.forbids && c.met ? "stop" : mark === "yes" ? "pass" : "idle", style: { "--i": i } }, el("span", { className: "mark" }, icon(mark, 15)),
+    el("div", {}, el("span", {}, c.about), el("small", {}, `${word}. ${KINDS[c.kind]} rule, `, el("button", { type: "button", className: "code", onclick: () => { $("check").close(); openRules(c.id); } }, c.id))));
+}
+/** Whether a rule could approve it, and if not, what would. */
+function automatic(r, ask) {
+  const a = r.auto;
+  if (!a) return [el("p", {}, "No. There's no rule for this, so it always takes a person.")];
+  if (a.allow) return [el("p", {}, `Yes. It's within what rules may approve, so nobody has to decide. ${a.owner === P.person ? "You can ask for that now." : `${nameOf(a.owner)} or their assistant can ask for it.`}`)];
+  if (!r.resource.attrs.spends) return [el("p", {}, `No. Rules may only approve spending, and this ${r.resource.attrs.amount ? "brings money in" : "has no cost"}, so a person decides.`)];
+  const stops = a.checks.filter((c) => c.forbids && c.met), misses = a.checks.filter((c) => !c.forbids && !c.met), total = stops.some((c) => c.id === "auto.person_total") || a.at_most;
+  return [
+    el("p", {}, "Not this one, so a person decides."),
+    el("ul", { className: "why" }, ...[...misses, ...stops].map((c) => el("li", {}, `${c.about}.`))),
+    a.at_most ? el("p", {}, `Up to ${money(a.at_most)} would go through by itself. ${total ? "Splitting it into smaller ones doesn't help, because the total for each person is counted." : ""}`) : null,
+  ];
+}
+
+/** Opens the checks for a command. Resolves once the person has decided. */
+export function review({ label, cell, name, body, what, place, about }) {
+  const box = $("check"), helper = helperOf(P.person), as = P.person;
+  const shut = el("button", { type: "button", className: "wbtn", aria: { label: "Close" }, onclick: () => box.close() }, "✕");
+  const head = (small) => el("header", {}, el("div", {}, el("h2", {}, what), el("p", { className: "soft" }, small)), shut);
+  box.replaceChildren(head("Asking a node what the rules say…"));
+  box.onclick = (e) => { if (e.target === box) box.close(); };
+  if (!box.open) box.showModal();
+  const go = async (ev, command = name) => {
+    ev.currentTarget.disabled = true;
+    const r = await run(cell, command, body, { what, place, as });
+    if (r.ok) { box.done?.(r); return box.close(); }
+    box.querySelector(".outcome").textContent = `Refused. ${r.receipt.why}`;
+    ev.target.disabled = false;
+  };
+  const t = performance.now();
+  check(cell, name, body).then((got) => {
+    if (!box.open) return;
+    if (!got.ok) return box.replaceChildren(head("The rules couldn't be checked."), el("p", { className: "error" }, `${got.message[0].toUpperCase()}${got.message.slice(1)}.`));
+    const r = got.answer, order = (c) => (c.forbids && c.met ? 0 : c.met ? 1 : c.forbids ? 2 : 3), checks = [...r.checks].sort((a, b) => order(a) - order(b)), stops = checks.filter((c) => c.forbids && c.met);
+    const could = r.could.filter((p) => !ended(p));
+    box.replaceChildren(
+      head(`Checked against ${checks.length} rules by ${got.node.name} in ${Math.round(performance.now() - t)} ms. Nothing has changed yet.`),
+      el("div", { className: `verdict ${r.allow ? "good" : "bad"}` }, icon(r.allow ? "yes" : "lock", 20), el("b", {}, r.allow ? "You can do this" : stops.length ? "A rule stops you doing this" : "No rule lets you do this")),
+      el("div", { className: "read" }, helper && !ended(helper) ? face(helper, "small") : face(as, "small"), el("p", {}, facts(r, { body }))),
+      el("div", { className: "halves" },
+        el("section", {}, el("h3", {}, "The checks"), el("ul", { className: "checks" }, ...checks.map(rule))),
+        el("section", {}, el("h3", {}, "Could it approve itself?"), ...automatic(r).filter(Boolean),
+          r.auto?.allow && r.auto.owner === as && el("button", { type: "button", data: { key: "by-rule" }, onclick: (e) => go(e, "desk.auto_approve") }, icon("shield", 15), "Approve by rule") || "",
+          el("h3", {}, r.allow ? "Who else could" : "Who could"),
+          could.length ? el("div", { className: "acts" }, ...could.map((p) => el("button", { type: "button", data: { key: `ask-${p}` }, onclick: async () => { box.close(); await askColleague(p, about ? "Could you decide this one?" : `Could you do this one? ${what}.`, about); } }, face(p, "tiny"), `Ask ${nameOf(p).split(" ")[0]}`))) : el("p", {}, "Nobody else, as the rules stand."))),
+      el("p", { className: "outcome error", aria: { role: "alert" } }),
+      el("footer", {}, el("button", { type: "button", onclick: () => box.close() }, "Not now"),
+        el("button", { type: "button", className: r.allow ? "primary" : "locked", data: { key: "decide" }, onclick: go }, r.allow ? label : "Try it anyway")));
+    box.querySelector('[data-key="decide"]').focus({ preventScroll: true });
+  });
+  return new Promise((ok) => { box.done = ok; box.addEventListener("close", () => ok(null), { once: true }); });
+}

@@ -1,0 +1,219 @@
+// Every rule, for people and agents, in every app. `kind` groups them, and `about` says each one in plain words.
+
+@id("po.request") @kind("permission") @about("You can request an order for your own cost center")
+permit (principal is Person, action == Action::"request_po", resource is PurchaseOrder)
+when { resource.requested_by == principal && resource.cost_center == principal.cost_center };
+
+@id("po.view") @kind("permission") @about("You see your own orders and your cost center's; finance and the chief executive see them all")
+permit (principal is Person, action == Action::"view_po", resource is PurchaseOrder)
+when { resource.requested_by == principal
+    || resource.cost_center == principal.cost_center
+    || principal in Team::"finance"
+    || principal in Team::"exec" };
+
+@id("po.approve") @kind("spend") @about("A cost center's approver can approve orders up to their limit")
+permit (principal is Person, action == Action::"approve_po", resource is PurchaseOrder)
+when { resource.cost_center == principal.cost_center
+    && resource.amount <= principal.approval_limit };
+
+@id("po.approve_exec") @kind("spend") @about("The chief executive can approve any order up to their limit")
+permit (principal is Person, action == Action::"approve_po", resource is PurchaseOrder)
+when { principal in Team::"exec" && resource.amount <= principal.approval_limit };
+
+@id("po.no_self_approval") @kind("permission") @about("Nobody approves their own order")
+forbid (principal is Person, action == Action::"approve_po", resource is PurchaseOrder)
+when { resource.requested_by == principal };
+
+@id("ledger.view") @kind("permission") @about("Finance and the chief executive see the ledger")
+permit (principal is Person, action == Action::"view_ledger", resource is Cell)
+when { principal in Team::"finance" || principal in Team::"exec" };
+
+@id("people.view") @kind("permission") @about("Everyone sees the directory")
+permit (principal is Person, action == Action::"view_people", resource is Cell);
+
+@id("policy.view") @kind("permission") @about("Everyone can read the rules")
+permit (principal, action == Action::"view_policy", resource is Cell);
+
+@id("person.end") @kind("permission") @about("IT ends someone's access, but not their own")
+permit (principal is Person, action == Action::"end_person", resource is Person)
+when { principal in Team::"it" && resource != principal };
+
+@id("cell.open") @kind("permission") @about("Setup fills an empty database once")
+permit (principal == Service::"service_setup", action in [Action::"open_entity", Action::"import"], resource is Cell);
+
+// Thin apps. None of these rules came with an app, and an app can't bring its own.
+
+@id("app.view") @kind("permission") @about("Everyone sees every app")
+permit (principal, action == Action::"view_app", resource is App);
+
+@id("app.draft") @kind("permission") @about("Anyone can draft an app")
+permit (principal is Person, action == Action::"draft_app", resource is Cell);
+
+@id("app.publish") @kind("permission") @about("IT or the chief executive publishes apps")
+permit (principal is Person, action == Action::"publish_app", resource is App)
+when { principal in Team::"it" || principal in Team::"exec" };
+
+@id("app.no_self_publish") @kind("permission") @about("Nobody publishes an app that was made for them")
+forbid (principal is Person, action == Action::"publish_app", resource is App)
+when { resource.owner == principal };
+
+@id("record.create") @kind("permission") @about("You add records in your own name and cost center")
+permit (principal is Person, action == Action::"create_record", resource is Record)
+when { resource.owner == principal && resource.cost_center == principal.cost_center };
+
+@id("crm.sales_only") @kind("permission") @about("Only Sales adds deals")
+forbid (principal is Person, action == Action::"create_record", resource is Record)
+when { resource.app == "app_crm" } unless { principal in Team::"sales" };
+
+@id("record.view") @kind("permission") @about("You see your own records, and your cost center's if you approve for it")
+permit (principal is Person, action == Action::"view_record", resource is Record)
+when { resource.owner == principal
+    || (resource.cost_center == principal.cost_center && principal.approval_limit > 0)
+    || principal in Team::"exec" };
+
+@id("hr.view") @kind("permission") @about("The People team sees every HR record")
+permit (principal is Person, action == Action::"view_record", resource is Record)
+when { resource.app == "app_hr" && principal in Team::"people" };
+
+@id("crm.view") @kind("permission") @about("Sales and finance see every deal")
+permit (principal is Person, action == Action::"view_record", resource is Record)
+when { resource.app == "app_crm" && (principal in Team::"sales" || principal in Team::"finance") };
+
+@id("fleet.view") @kind("permission") @about("Everyone sees what the agents are doing")
+permit (principal is Person, action == Action::"view_record", resource is Record)
+when { resource.app == "app_fleet" };
+
+@id("record.move") @kind("permission") @about("You move your own records along, and Sales moves any deal")
+permit (principal is Person, action == Action::"move_record", resource is Record)
+when { resource.owner == principal || (resource.app == "app_crm" && principal in Team::"sales") };
+
+@id("record.approve") @kind("spend") @about("A cost center's approver can approve up to their limit")
+permit (principal is Person, action == Action::"approve_record", resource is Record)
+when { resource.amount <= principal.approval_limit && principal.approval_limit > 0
+    && (resource.cost_center == principal.cost_center || principal in Team::"exec") };
+
+@id("record.no_self_approval") @kind("permission") @about("Nobody approves their own record")
+forbid (principal is Person, action == Action::"approve_record", resource is Record)
+when { resource.owner == principal };
+
+// Approval by rule. With no permit here for a kind of record, a person always decides.
+
+@id("auto.small") @kind("spend") @about("Spending of $1,500 or less can be approved without a person")
+permit (principal is Person, action == Action::"auto_approve", resource is Record)
+when { resource.owner == principal && resource has spends && resource.spends
+    && resource.amount > 0 && resource.amount <= 150000 };
+
+@id("auto.person_total") @kind("spend") @about("Rules approve at most $5,000 for any one person, however it's split up")
+forbid (principal, action == Action::"auto_approve", resource is Record)
+when { resource has auto_total && resource.auto_total + resource.amount > 500000 };
+
+// Budgets. Each project has one for dollars, tokens, memory, compute and storage.
+
+@id("budget.dollars") @kind("spend") @about("Nothing is approved beyond what its project has left to spend")
+forbid (principal, action in [Action::"approve_record", Action::"auto_approve"], resource is Record)
+when { resource has budget_left && resource.amount > resource.budget_left };
+
+@id("budget.tokens") @kind("spend") @about("Work stops when its project has used up its tokens")
+forbid (principal, action == Action::"use_resource", resource is Project)
+when { context.unit == "tokens" && resource.tokens.used + context.amount > resource.tokens.cap };
+
+@id("budget.memory") @kind("spend") @about("Work stops when its project has used up its memory")
+forbid (principal, action == Action::"use_resource", resource is Project)
+when { context.unit == "memory" && resource.memory.used + context.amount > resource.memory.cap };
+
+@id("budget.compute") @kind("spend") @about("Work stops when its project has used up its compute")
+forbid (principal, action == Action::"use_resource", resource is Project)
+when { context.unit == "compute" && resource.compute.used + context.amount > resource.compute.cap };
+
+@id("budget.storage") @kind("spend") @about("Work stops when its project has used up its storage")
+forbid (principal, action == Action::"use_resource", resource is Project)
+when { context.unit == "storage" && resource.storage.used + context.amount > resource.storage.cap };
+
+@id("budget.use") @kind("permission") @about("You use your own cost center's resources")
+permit (principal is Person, action == Action::"use_resource", resource is Project)
+when { resource.cost_center == principal.cost_center };
+
+@id("budget.view") @kind("permission") @about("You see your own cost center's budgets; finance and the chief executive see them all")
+permit (principal is Person, action == Action::"view_project", resource is Project)
+when { resource.cost_center == principal.cost_center || principal in Team::"finance" || principal in Team::"exec" };
+
+@id("budget.set") @kind("permission") @about("Finance and the chief executive set budgets")
+permit (principal is Person, action == Action::"set_cap", resource is Project)
+when { principal in Team::"finance" || principal in Team::"exec" };
+
+@id("budget.not_your_own") @kind("permission") @about("Finance doesn't set its own budget")
+forbid (principal is Person, action == Action::"set_cap", resource is Project)
+when { principal in Team::"finance" && resource.cost_center == principal.cost_center };
+
+// Chat, and the artifacts made in it.
+
+@id("channel.open") @kind("permission") @about("Everyone reads and writes in an open channel")
+permit (principal, action in [Action::"view_channel", Action::"post_message", Action::"make_artifact", Action::"edit_artifact", Action::"suggest_edit"], resource is Channel)
+when { resource.open };
+
+@id("channel.team") @kind("permission") @about("A team channel is for that team")
+permit (principal is Person, action in [Action::"view_channel", Action::"post_message", Action::"make_artifact", Action::"edit_artifact", Action::"suggest_edit"], resource is Channel)
+when { principal in resource.teams };
+
+@id("channel.member") @kind("permission") @about("A private channel is for the people in it, whoever else asks")
+permit (principal is Person, action in [Action::"view_channel", Action::"post_message", Action::"make_artifact", Action::"edit_artifact", Action::"suggest_edit"], resource is Channel)
+when { resource.people.contains(principal) };
+
+@id("channel.dm") @kind("permission") @about("Anyone can message a colleague")
+permit (principal is Person, action == Action::"open_dm", resource is Cell);
+
+// Agents. The person an agent acts for has to be allowed too, and so does its delegation (section 5.6).
+
+@id("agent.work") @kind("agent") @about("An agent works on its person's records")
+permit (principal is Agent, action in [Action::"view_record", Action::"create_record", Action::"move_record", Action::"auto_approve"], resource is Record)
+when { resource.owner == principal.owner };
+
+@id("agent.assists") @kind("agent") @about("Your own assistant sees what you see")
+permit (principal is Agent, action in [Action::"view_record", Action::"view_project"], resource)
+when { principal.assists };
+
+@id("agent.draft") @kind("agent") @about("Agents can draft apps")
+permit (principal is Agent, action == Action::"draft_app", resource is Cell);
+
+@id("agent.channel") @kind("agent") @about("An agent reads and writes only in open channels and the ones it's been added to")
+permit (principal is Agent, action in [Action::"view_channel", Action::"post_message", Action::"make_artifact", Action::"edit_artifact", Action::"suggest_edit"], resource is Channel)
+when { resource.agents.contains(principal) };
+
+@id("agent.suggests") @kind("agent") @about("Agents suggest changes to an artifact, and a person accepts them")
+forbid (principal is Agent, action == Action::"edit_artifact", resource is Channel);
+
+@id("agent.use") @kind("agent") @about("An agent's work is charged to its person's cost center")
+permit (principal is Agent, action in [Action::"use_resource", Action::"view_project"], resource is Project)
+when { resource.cost_center == principal.owner.cost_center };
+
+@id("agent.never_publishes") @kind("agent") @about("Agents never publish an app")
+forbid (principal is Agent, action == Action::"publish_app", resource is App);
+
+@id("agent.never_approves") @kind("agent") @about("Agents never approve anything on their own judgment")
+forbid (principal is Agent, action == Action::"approve_record", resource is Record);
+
+@id("agent.stop") @kind("agent") @about("An agent's person, IT or the chief executive can stop it")
+permit (principal is Person, action == Action::"end_agent", resource is Agent)
+when { resource.owner == principal || principal in Team::"it" || principal in Team::"exec" };
+
+// Rates and places.
+
+@id("agent.rate") @kind("rate") @about("An agent makes only so many changes a second")
+forbid (principal is Agent, action in Action::"write", resource)
+when { context.recent >= principal.per_second };
+
+@id("person.rate") @kind("rate") @about("A person makes at most 20 changes a second")
+forbid (principal is Person, action in Action::"write", resource)
+when { context.recent >= 20 };
+
+@id("agent.place") @kind("place") @about("Agents work only from the company's own datacenter")
+forbid (principal is Agent, action in Action::"write", resource)
+unless { context.place == "datacenter" };
+
+@id("place.sign_off") @kind("place") @about("Approving, publishing, setting budgets and ending access can't be done from abroad")
+forbid (principal is Person, action in [Action::"approve_po", Action::"approve_record", Action::"publish_app", Action::"set_cap", Action::"end_person"], resource)
+when { context.place == "abroad" };
+
+@id("write.fresh_and_attested") @kind("place") @about("Changes need a known device, and a node whose rules are current")
+forbid (principal, action in Action::"write", resource)
+unless { context.device_attested && context.policy_age <= 5 };

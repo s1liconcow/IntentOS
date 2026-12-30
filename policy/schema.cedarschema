@@ -1,0 +1,62 @@
+entity Team;
+entity Person in [Team] = {
+  cost_center: String,
+  approval_limit: Long,        // minor units of the entity's currency
+};
+entity Agent = { owner: Person, per_second: Long, assists: Bool };
+entity Service;
+entity Cell;
+entity PurchaseOrder = { requested_by: Person, cost_center: String, amount: Long };
+
+entity App = { owner: Person };
+entity Record = {
+  app: String, owner: Person, cost_center: String, amount: Long,
+  spends?: Bool,               // whether approving it draws on a budget; a deal brings money in
+  budget_left?: Long,          // dollars its project has left, in minor units
+  auto_total?: Long,           // what rules have already approved for its owner without a person
+};
+// An artifact is judged as the channel it was made in, so whoever is in the channel can work on it.
+entity Channel = { open: Bool, teams: Set<Team>, people: Set<Person>, agents: Set<Agent> };
+
+type Meter = { cap: Long, used: Long };
+entity Project = { cost_center: String, tokens: Meter, memory: Meter, compute: Meter, storage: Meter };
+
+type Session = {
+  now: Long,                   // seconds
+  device_attested: Bool,
+  verified_age: Long,          // seconds since the person last proved who they are
+  policy_age: Long,            // seconds since this node confirmed its copy was current
+  place: String,               // where this session was started: "office", "abroad" or "datacenter"
+  recent: Long,                // changes this principal made in this cell in the last second
+  amount: Long, unit: String,  // what the command measures out, or 0 and ""
+};
+
+action read, write;
+action view_po in [read] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+action view_ledger in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action view_people in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action view_policy in [read] appliesTo { principal: [Person, Agent], resource: [Cell], context: Session };
+action request_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+action approve_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+action end_person in [write] appliesTo { principal: [Person], resource: [Person], context: Session };
+action open_entity in [write] appliesTo { principal: [Service], resource: [Cell], context: Session };
+action end_agent in [write] appliesTo { principal: [Person], resource: [Agent], context: Session };
+
+action view_app in [read] appliesTo { principal: [Person, Agent], resource: [App], context: Session };
+action draft_app in [write] appliesTo { principal: [Person, Agent], resource: [Cell], context: Session };
+action publish_app in [write] appliesTo { principal: [Person, Agent], resource: [App], context: Session };
+action view_record in [read] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action create_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action move_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action approve_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action auto_approve in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action view_channel in [read] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
+action post_message in [write] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
+action make_artifact in [write] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
+action edit_artifact in [write] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
+action suggest_edit in [write] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
+action open_dm in [write] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action view_project in [read] appliesTo { principal: [Person, Agent], resource: [Project], context: Session };
+action use_resource in [write] appliesTo { principal: [Person, Agent], resource: [Project], context: Session };
+action set_cap in [write] appliesTo { principal: [Person], resource: [Project], context: Session };
+action import in [write] appliesTo { principal: [Service], resource: [Cell], context: Session };

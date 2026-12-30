@@ -1,0 +1,17 @@
+[package]
+name = "pack"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+wasmtime = { version = "=48.0.12", default-features = false, features = ["cranelift", "runtime", "component-model", "std", "parallel-compilation", "all-arch"] }
+wit-component = "0.254"
+
+[[bin]]
+name = "pack"
+path = "main.rs"
+
+[profile.release]
+opt-level = 1

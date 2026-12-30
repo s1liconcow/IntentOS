@@ -1,0 +1,11 @@
+# Posting rules a controller can read. Each example runs as a test.
+[[rule]]
+id    = "po_approved.v1"
+on    = "books.po_approved"
+book  = "commitment"
+from  = 2026-01-01
+lines = [
+  { account = "9100", amount = "+total" },    # open commitments
+  { account = "9900", amount = "-total" },    # reserve for commitments
+]
+example = { event = { total = 500000 }, gives = { 9100 = 500000, 9900 = -500000 } }

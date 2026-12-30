@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# `books` builds for wasm32 and `pack` needs Wasmtime's compiler, so each is its own workspace.
+exclude = ["apps/books", "tools/pack"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+anyhow = "1"
+aws-lc-rs = "1.20"
+bytes = "1"
+cedar-policy = "4.16"
+rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+stack-cell = { path = "crates/cell" }
+stack-identity = { path = "crates/identity" }
+stack-log = { path = "crates/log" }
+stack-policy = { path = "crates/policy" }
+stack-runtime = { path = "crates/runtime" }
+toml = "1"
+wasmtime = { version = "=48.0.12", default-features = false, features = ["runtime", "component-model", "std", "anyhow"] }
+zstd = { version = "0.13", default-features = false }
+
+[profile.release]
+codegen-units = 16
+incremental = true
+strip = "symbols"

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>intentos executive desk</title>
+<meta name="claude:search" content="A desktop in a corner office high over a city, for a made-up company. Its apps are thin descriptions written by agents, on shared identity, data and policy. Watch agents draft an app in a chat thread, publish it, ask your chief of staff what needs you, see every rule an approval is checked against, explore the policy map, set budgets for dollars, tokens, memory, compute and storage, and edit documents, slides and sheets with agents.">
+<meta name="description" content="A company's software, written by agents and held to one set of rules. A demo that runs entirely in your browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Marcellus&display=swap">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="view" aria-hidden="true"></canvas>
+<header id="top">
+  <h1><button type="button" id="home" title="About this demo">intentos</button></h1>
+  <span id="health" role="status"></span>
+  <span class="space"></span>
+  <div id="themes" role="group" aria-label="Time of day"></div>
+  <button type="button" id="tour-again" title="Take the tour" aria-label="Take the tour"><span>Tour</span></button>
+  <button type="button" id="tidy">Tidy</button>
+  <button type="button" id="show-view">View</button>
+  <button type="button" id="me" popovertarget="people" aria-label="Choose who you're acting as"></button>
+  <time id="clock"></time>
+</header>
+<div id="people" popover></div>
+<div id="origin" popover aria-label="Where this came from"></div>
+<main id="floor"></main>
+<aside id="chat" aria-label="Chat">
+  <header><div id="chat-title"></div><p id="chat-topic" class="soft"></p><div id="chat-tools"></div></header>
+  <nav id="channels" aria-label="Channels"></nav>
+  <section id="talk" aria-label="Channel">
+    <div id="pinned"></div>
+    <ol id="messages" tabindex="0" aria-label="Messages"></ol>
+    <p id="typing" role="status"></p>
+    <div id="chips"></div>
+    <form id="say-form"><label class="sr" for="say">Message</label><input id="say" maxlength="500" autocomplete="off"><button class="primary">Send</button></form>
+    <p id="chat-note" class="soft"></p>
+    <p id="chat-error" class="error" role="alert"></p>
+  </section>
+  <section id="thread" aria-label="Thread">
+    <header><button type="button" id="thread-back" class="wbtn text">Close thread</button><p class="soft">Thread in <span id="thread-in"></span></p></header>
+    <ol id="replies" tabindex="0" aria-label="Replies"></ol>
+    <p id="thread-typing" role="status"></p>
+    <form id="answer-form"><label class="sr" for="answer">Reply</label><input id="answer" maxlength="500" autocomplete="off" placeholder="Reply in this thread"><button class="primary">Reply</button></form>
+  </section>
+</aside>
+<nav id="dockwrap" aria-label="Apps"><div id="dock"></div><button type="button" id="chat-toggle"></button></nav>
+<dialog id="sheet"></dialog>
+<dialog id="check" aria-label="Policy checks"></dialog>
+<p id="unloaded" hidden>Part of this page didn't load. Reload to try again.</p>
+<script>
+  // Just after a release, a file can be missing for a moment. Try once more before saying so.
+  function missed() {
+    if (sessionStorage.retried) { document.getElementById("unloaded").hidden = false; return; }
+    sessionStorage.retried = 1;
+    setTimeout(() => location.reload(), 3000);
+  }
+</script>
+<script type="module" src="./main.js" onerror="missed()"></script>
+</body>
+</html>

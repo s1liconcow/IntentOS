@@ -1,0 +1,10 @@
+[package]
+name = "stack-policy"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+cedar-policy.workspace = true
+serde.workspace = true
+serde_json.workspace = true

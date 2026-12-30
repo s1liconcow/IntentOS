@@ -1,0 +1,87 @@
+-- desk cell: thin apps, the records people keep in them, project budgets, chat and artifacts.
+CREATE TABLE app (
+  app_id        TEXT PRIMARY KEY REFERENCES object (object_id),
+  owner         TEXT    NOT NULL,            -- the person it was made for
+  drafted_by    TEXT    NOT NULL,            -- a person or an agent
+  draft_version INTEGER NOT NULL CHECK (draft_version > 0),
+  draft         TEXT    NOT NULL CHECK (json_valid(draft)),
+  live_version  INTEGER CHECK (live_version <= draft_version),
+  live          TEXT    CHECK (live IS NULL OR json_valid(live)),
+  published_by  TEXT    CHECK (published_by <> owner),
+  CHECK ((live IS NULL) = (live_version IS NULL) AND (live IS NULL) = (published_by IS NULL))
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE record (
+  record_id   TEXT PRIMARY KEY REFERENCES object (object_id),
+  app_id      TEXT    NOT NULL REFERENCES app (app_id),
+  kind        TEXT    NOT NULL,
+  title       TEXT    NOT NULL,
+  owner       TEXT    NOT NULL,              -- always a person
+  cost_center TEXT    NOT NULL,
+  amount      INTEGER NOT NULL CHECK (amount >= 0),  -- minor units; 0 when the kind has no amount
+  stage       TEXT    NOT NULL,
+  fields      TEXT    NOT NULL CHECK (json_valid(fields)),
+  approved_by TEXT    CHECK (approved_by <> owner),  -- a person, or 'policy' when a rule did it
+  made_by     TEXT    NOT NULL               -- the person or agent that wrote it
+) STRICT, WITHOUT ROWID;
+CREATE INDEX record_by_app ON record (app_id, stage);
+
+CREATE TABLE project (                       -- what budgets belong to
+  project_id  TEXT PRIMARY KEY REFERENCES object (object_id),
+  name        TEXT    NOT NULL,
+  cost_center TEXT    NOT NULL,
+  app_id      TEXT    UNIQUE,                -- the app whose records it pays for
+  earns       INTEGER NOT NULL CHECK (earns IN (0, 1))  -- its records bring money in, so they draw on nothing
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE meter (                         -- one budget of one project
+  project_id TEXT    NOT NULL REFERENCES project (project_id),
+  resource   TEXT    NOT NULL CHECK (resource IN ('dollars','tokens','memory','compute','storage')),
+  cap        INTEGER NOT NULL CHECK (cap >= 0),
+  used       INTEGER NOT NULL CHECK (used >= 0),  -- cents, tokens, MB-hours, core-seconds, MB
+  PRIMARY KEY (project_id, resource)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE channel (
+  channel_id TEXT PRIMARY KEY REFERENCES object (object_id),
+  name       TEXT    NOT NULL,
+  topic      TEXT    NOT NULL,
+  kind       TEXT    NOT NULL CHECK (kind IN ('open','team','direct','assistant')),
+  members    TEXT    NOT NULL CHECK (json_valid(members))  -- {"teams", "people", "agents"}
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE message (
+  ordinal    INTEGER PRIMARY KEY,
+  message_id TEXT    NOT NULL UNIQUE REFERENCES object (object_id),
+  channel_id TEXT    NOT NULL REFERENCES channel (channel_id),
+  thread_id  TEXT    REFERENCES message (message_id),  -- the message this one replies to
+  author     TEXT    NOT NULL,
+  acting_for TEXT,                           -- the person, when an agent speaks
+  said_at    INTEGER NOT NULL,
+  text       TEXT    NOT NULL,
+  about_id   TEXT                            -- a record, app or artifact to show with it
+) STRICT;
+CREATE INDEX message_by_channel ON message (channel_id, ordinal);
+
+CREATE TABLE artifact (
+  artifact_id TEXT PRIMARY KEY REFERENCES object (object_id),
+  kind        TEXT    NOT NULL CHECK (kind IN ('doc','slides','sheet','dashboard')),
+  title       TEXT    NOT NULL,
+  channel_id  TEXT    NOT NULL REFERENCES channel (channel_id),  -- whoever is in it can work on this
+  owner       TEXT    NOT NULL,
+  made_by     TEXT    NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE block (                         -- a paragraph, a slide, a row or a chart
+  artifact_id  TEXT    NOT NULL REFERENCES artifact (artifact_id),
+  block_id     TEXT    NOT NULL,
+  position     INTEGER NOT NULL,
+  version      INTEGER NOT NULL,             -- 0 until someone accepts it
+  content      TEXT    NOT NULL,
+  written_by   TEXT    NOT NULL,
+  acting_for   TEXT,
+  suggestion   TEXT,                         -- '' suggests taking the block out
+  suggested_by TEXT,
+  PRIMARY KEY (artifact_id, block_id),
+  CHECK ((suggestion IS NULL) = (suggested_by IS NULL))
+) STRICT, WITHOUT ROWID;

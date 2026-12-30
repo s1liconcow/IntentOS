@@ -1,0 +1,431 @@
+// Two real node processes against the page's own object store and client code, without a browser.
+//   node tests/cluster.mjs [scenario ...]
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import assert from "node:assert/strict";
+import { Client, newId, newSession, sign } from "../web/client.js";
+import { MemoryObjects, ObjectStore } from "../web/store.js";
+import { KITS } from "../web/manifests.js";
+import { serveS3 } from "../web/s3-http.js";
+import { ACCOUNTS, AGENTS, PEOPLE, desk } from "../web/seed.js";
+import { checkChain, readSlot } from "../web/slot.js";
+import { zstdDecompressSync } from "node:zlib";
+
+const root = new URL("..", import.meta.url).pathname;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ORDER = { vendor: "Hetzner", purpose: "Build machines", cost_center: "platform", currency: "USD", amount: 480_000 };
+
+const kit = (cost = 320_000) => ({ app: "app_kits", kind: "kit", cost_center: "platform", amount: cost,
+  fields: JSON.stringify({ who: "Jonas Weil", laptop: "Workstation, 16-inch", supplier: "Copperline IT", cost }) });
+
+async function until(what, check, ms = 40_000) {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    const v = await check();
+    if (v) return { v, ms: Date.now() - t };
+    await sleep(100);
+  }
+  throw new Error(`gave up waiting: ${what}`);
+}
+
+async function cluster(name) {
+  const dir = mkdtempSync(`${tmpdir()}/${name}-`);
+  const objects = new MemoryObjects(), store = new ObjectStore(objects);
+  const s3 = createServer((c) => {
+    const feed = serveS3("stack", (r) => store.handle(r), { write: (b) => c.write(b), drop: () => c.destroy() });
+    c.on("data", feed).on("error", () => {});
+  });
+  await new Promise((r) => s3.listen(0, "127.0.0.1", r));
+  const who = Object.fromEntries(await Promise.all([...PEOPLE, ...AGENTS].map(async (p) => [p.id.split("_")[1], await newSession(p.id)])));
+  who.graceAway = await newSession("person_grace", "abroad");
+  const sessions = Object.values(who).map(({ person, session, public_key, place }) => ({ person, session, public_key, place }));
+  writeFileSync(`${dir}/enroll.json`, JSON.stringify({ people: PEOPLE, agents: AGENTS, sessions, accounts: ACCOUNTS, desk: desk() }));
+  const nodes = {};
+  const boot = async (id) => {
+    const port = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+    const child = spawn(`${root}target/debug/noded`, ["--node", id, "--store", `http://127.0.0.1:${s3.address().port}`, "--data", `${dir}/${id}-${port}`,
+      "--listen", `127.0.0.1:${port}`, "--enroll", `${dir}/enroll.json`, "--app", `${root}dist/native`]);
+    child.stdout.on("data", (d) => process.env.VERBOSE && process.stdout.write(`[${name} ${id}] ${d}`));
+    child.stderr.on("data", (d) => process.stdout.write(`[${name} ${id}] ${d}`));
+    nodes[id] = {
+      id,
+      async request(method, path, headers, body) {
+        const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body, signal: AbortSignal.timeout(4000) });
+        return { status: r.status, json: await r.json() };
+      },
+      status: () => nodes[id].request("GET", "/status", {}).then((r) => r.json, () => null),
+    };
+    Object.defineProperty(nodes[id], "child", { value: child }); // hidden, to keep failures readable
+  };
+  const owner = async (cell) => {
+    for (const n of Object.values(nodes)) {
+      const c = (await n.status())?.cells.find((c) => c.cell === cell);
+      if (c?.owning && c.fresh) return n;
+    }
+  };
+  const client = new Client(() => Object.values(nodes));
+  const log = async (cell) => {
+    const found = (await objects.list()).filter((o) => o.key.includes(`/${cell}/log/`));
+    return Promise.all(found.map((o) => readSlot(o, zstdDecompressSync)));
+  };
+  const agree = () => until("both copies agree", async () => {
+    const [a, b] = await Promise.all(Object.values(nodes).map((n) => n.status()));
+    return a && b && a.cells.every((c, i) => c.copy && c.copy.digest === b.cells[i].copy?.digest && c.copy.slot === b.cells[i].copy.slot);
+  });
+  await boot("node_a");
+  await until("node_a owns every cell", async () => (await owner("org")) && (await owner("books/us")) && (await owner("desk/us")));
+  await until("the books to open", async () => (await nodes.node_a.status()).cells.every((c) => c.slot >= 2));
+  await boot("node_b");
+  // Everyone's session has to reach the log first.
+  await until("sessions", async () => (await client.query(who.sam, "org", "org.people")).ok);
+  return {
+    objects, store, who, nodes, client, owner, log, boot, agree,
+    order: (p, extra, opts) => client.command(who[p], "books/us", "books.request_po", { ...ORDER, ...extra }, opts),
+    approve: (p, po, opts) => client.command(who[p], "books/us", "books.approve_po", { po }, opts),
+    orders: (p, opts) => client.query(who[p], "books/us", "books.orders", opts),
+    async stop() {
+      // What must hold after every scenario: one unbroken chain per cell, and no command twice.
+      for (const cell of ["org", "books/us", "desk/us"]) {
+        const slots = await log(cell);
+        assert.deepEqual(checkChain(slots), []);
+        const ids = slots.flatMap((s) => s.events.map((e) => e.envelope.id));
+        assert.equal(new Set(ids).size, ids.length);
+      }
+      for (const n of Object.values(nodes)) n.child.kill("SIGKILL");
+      s3.close();
+      rmSync(dir, { recursive: true });
+    },
+  };
+}
+
+const scenarios = {
+  async approvals(c) {
+    const made = await c.order("ada");
+    assert.ok(made.ok, JSON.stringify(made));
+    const po = `po_${made.id.slice(4)}`;
+    // The same command again gives the first answer and writes nothing.
+    const again = await c.order("ada", {}, { id: made.id });
+    assert.deepEqual([again.slot, again.events], [made.slot, made.events]);
+    const stolen = await c.order("grace", {}, { id: made.id });
+    assert.equal(stolen.code, "invalid");
+
+    const own = await c.approve("ada", po);
+    assert.deepEqual([own.code, own.detail.because, own.detail.could.sort()], ["denied", ["po.no_self_approval"], ["person_grace", "person_ravi", "person_victoria"]]);
+    assert.equal((await c.approve("mei", po)).code, "denied"); // she can see it, but it isn't hers to approve
+    assert.equal((await c.approve("sam", po)).code, "not_found"); // he can't even see it (POL-4)
+    assert.equal((await c.order("mei")).code, "denied"); // not her cost center
+    const big = await c.order("ada", { amount: 1_000_001 });
+    assert.deepEqual((await c.approve("grace", `po_${big.id.slice(4)}`)).detail.could.sort(), ["person_ravi", "person_victoria"]);
+    for (const bad of [{ amount: -5 }, { amount: 1.5 }, { amount: "5" }, { extra: 1 }, { vendor: " " }]) {
+      assert.equal((await c.order("ada", bad)).code, "invalid", JSON.stringify(bad));
+    }
+    assert.equal((await c.order("ada", { currency: "EUR" })).code, "rejected");
+    assert.equal((await c.client.command(c.who.ada, "books/us", "books.open_entity", {})).code, "denied");
+    assert.equal((await c.client.command(c.who.ada, "org", "org.start_session", {})).code, "invalid");
+
+    const ok = await c.approve("grace", po);
+    assert.ok(ok.ok, JSON.stringify(ok));
+    assert.equal((await c.approve("ravi", po)).code, "rejected");
+    const ledger = await c.client.query(c.who.mei, "books/us", "books.ledger", { atLeast: ok.slot });
+    assert.deepEqual(ledger.answer.postings.map((p) => [p.account, p.amount, p.source_event]), [["9100", 480000, ok.events[0]], ["9900", -480000, ok.events[0]]]);
+    assert.equal((await c.client.query(c.who.ada, "books/us", "books.ledger")).code, "denied");
+    assert.equal((await c.orders("sam")).answer.length, 0);
+    const rows = (await c.orders("grace")).answer;
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows.find((r) => r.id !== po).may["books.approve_po"], { allow: false, because: [] });
+
+    // The standby answers too, once it has caught up.
+    const { v } = await until("node_b catches up", async () => {
+      const r = await c.orders("ada", { node: c.nodes.node_b, atLeast: ok.slot });
+      return r.ok && r;
+    });
+    assert.equal(v.fresh, false);
+    assert.equal(v.answer.find((r) => r.id === po).approved_by, "person_grace");
+    await c.agree();
+
+    // Tampering, replay and a missing signature.
+    const n = c.nodes.node_a, path = "/v1/cells/books/us/commands", id = `cmd_${newId()}`;
+    const text = JSON.stringify({ name: "books.request_po", body: ORDER });
+    const good = await sign(c.who.ada, "POST", path, text, id);
+    assert.equal((await n.request("POST", path, good, text.replace("480000", "480001"))).status, 401);
+    assert.equal((await n.request("POST", path, { ...good, "stack-command-id": "cmd_x" }, text)).status, 401);
+    assert.equal((await n.request("GET", "/v1/cells/books/us/queries/books.orders", {})).status, 401);
+    assert.equal((await n.request("GET", "/v1/catalog", {})).json.length, 3);
+
+    // Ending someone's access takes effect at once on this node, and soon on the other.
+    const open = await c.order("ada");
+    assert.ok((await c.client.command(c.who.sam, "org", "org.end_person", { person: "person_grace" })).ok);
+    assert.equal((await c.approve("grace", `po_${open.id.slice(4)}`)).code, "unauthenticated");
+    const { ms } = await until("node_b hears", async () => (await c.orders("grace", { node: c.nodes.node_b })).code === "unauthenticated");
+    assert.ok(ms < 5000);
+    return `access ended on the other node after ${ms} ms`;
+  },
+
+  async apps(c) {
+    const run = (p, name, body) => c.client.command(c.who[p], "desk/us", name, body);
+    const rows = async (p, name) => (await c.client.query(c.who[p], "desk/us", name)).answer;
+    const draft = (p, app, manifest) => run(p, "desk.draft_app", { app, manifest: JSON.stringify(manifest) });
+
+    // An agent drafts, and its events name the person it acts for (AG-5). It can't publish.
+    const made = await draft("forge07", "app_kits", KITS);
+    assert.ok(made.ok, JSON.stringify(made));
+    const publish = (p, version = 1) => run(p, "desk.publish_app", { app: "app_kits", version });
+    assert.deepEqual((await publish("forge07")).detail.because, ["agent.never_publishes"]);
+    const own = await publish("nadia");
+    assert.deepEqual([own.detail.because, own.detail.could.sort()], [["app.no_self_publish"], ["person_sam", "person_victoria"]]);
+    assert.equal((await publish("ada")).code, "denied");
+    assert.equal((await run("ada", "desk.create", kit())).code, "rejected"); // not published yet
+    assert.equal((await publish("sam", 2)).code, "rejected"); // not the version there is
+    assert.ok((await publish("sam")).ok);
+
+    // A manifest can't carry a rule, or drop the approval that money needs.
+    for (const change of [(m) => { m.policies = ["permit(principal, action, resource);"]; }, (m) => { m.kinds[0].steps = []; }]) {
+      const m = structuredClone(KITS);
+      change(m);
+      assert.equal((await draft("probe21", "app_kits", m)).code, "rejected");
+    }
+    // A delegation limits an agent even where its policies would allow it.
+    assert.deepEqual((await draft("scribe12", "app_kits", KITS)).detail.because, ["agent.scope"]);
+    assert.equal((await draft("forge07", "app_rooms", KITS)).code, "rejected"); // made for someone else
+
+    // The new app has the same rules as the rest from its first minute.
+    const big = await run("ada", "desk.create", kit(1_240_000));
+    assert.ok(big.ok, JSON.stringify(big));
+    const record = `rec_${big.id.slice(4)}`, to = (stage) => ({ record, stage });
+    assert.equal((await run("ada", "desk.create", { ...kit(500), amount: 1 })).code, "rejected"); // says one amount, keeps another
+    assert.equal((await run("ada", "desk.move", to("Approved"))).code, "rejected");
+    assert.deepEqual((await run("ada", "desk.approve", to("Approved"))).detail.because, ["record.no_self_approval"]);
+    assert.deepEqual((await run("grace", "desk.approve", to("Approved"))).detail.could.sort(), ["person_ravi", "person_victoria"]);
+    assert.equal((await run("lena", "desk.approve", to("Approved"))).code, "not_found");
+    const offered = (await rows("ravi", "desk.records")).find((r) => r.id === record);
+    assert.equal(offered.may["desk.approve"].allow, true);
+    assert.equal(offered.resource, undefined);
+    assert.ok((await run("ravi", "desk.approve", to("Approved"))).ok);
+    assert.ok((await run("ada", "desk.move", to("Ordered"))).ok);
+
+    // Each person sees their own part of the same records.
+    const sees = async (p, app) => (await rows(p, "desk.records")).filter((r) => r.app === app).length;
+    assert.deepEqual([await sees("nadia", "app_hr"), await sees("ada", "app_hr"), await sees("tomas", "app_crm"), await sees("ada", "app_crm")], [8, 1, 7, 0]);
+
+    // Stopping an agent stops only that agent. When its person leaves, they all stop.
+    const say = (p, text) => run(p, "desk.post", { channel: "chan_everyone", text });
+    assert.ok((await say("atlas", "hello")).ok);
+    const last = (await rows("ada", "desk.chat")).at(-1);
+    assert.deepEqual([last.author, last.for, last.text], ["agent_atlas", "person_nadia", "hello"]);
+    const org = (p, name, body) => c.client.command(c.who[p], "org", name, body);
+    assert.equal((await org("ada", "org.end_agent", { agent: "agent_forge07" })).code, "denied");
+    assert.ok((await org("nadia", "org.end_agent", { agent: "agent_forge07" })).ok);
+    assert.equal((await say("forge07", "still here")).code, "unauthenticated");
+    assert.ok((await say("atlas", "one down")).ok);
+    assert.ok((await org("sam", "org.end_person", { person: "person_nadia" })).ok);
+    assert.equal((await say("atlas", "and now")).code, "unauthenticated");
+    const drafted = (await c.log("desk/us")).flatMap((s) => s.events).find((e) => e.envelope.type === "desk.app_drafted");
+    assert.deepEqual([drafted.envelope.actor, drafted.envelope.for], ["agent_forge07", "person_nadia"]);
+    const t = Date.now();
+    for (let i = 0; i < 10; i++) await rows("victoria", "desk.records");
+    await c.agree();
+    return `a list of ${(await rows("victoria", "desk.records")).length} records takes ${Math.round((Date.now() - t) / 10)} ms (debug build)`;
+  },
+
+  /** Channels, threads, budgets, rates, places, approval by rule, dry runs, history and artifacts. */
+  async desk(c) {
+    const run = (p, name, body) => c.client.command(c.who[p], "desk/us", name, body);
+    const rows = async (p, name) => (await c.client.query(c.who[p], "desk/us", name)).answer;
+    const check = async (p, name, body, cell = "desk/us") => (await c.client.check(c.who[p], cell, name, body)).answer;
+    const names = async (p) => (await rows(p, "desk.channels")).map((ch) => ch.id);
+    const post = (p, channel, text, more) => run(p, "desk.post", { channel, text, ...more });
+
+    // A private channel is private from everyone, the chief executive and IT included.
+    assert.ok((await names("victoria")).includes("chan_finance") && (await names("mei")).includes("chan_finance"));
+    assert.deepEqual(await names("lena"), ["chan_dmlenatomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"]);
+    assert.ok(!(await names("victoria")).includes("chan_dot") && !(await names("sam")).includes("chan_dmlenatomas"));
+    assert.ok((await rows("lena", "desk.chat")).every((m) => ["chan_dmlenatomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"].includes(m.channel)));
+    assert.equal((await post("sam", "chan_dot", "hello?")).code, "not_found");
+    assert.ok((await post("dot", "chan_dot", "Only Lena sees this")).ok);
+    assert.equal((await post("dot", "chan_sales", "Dot isn't in here")).code, "not_found");
+    assert.equal((await post("forge07", "chan_finance", "x")).code, "not_found");
+
+    // Replies go to the first message of a thread, in its own channel.
+    const root = await post("nadia", "chan_requests", "Could we have an app?"), id = `msg_${root.id.slice(4)}`;
+    const reply = await post("atlas", "chan_requests", "Yes", { thread: id });
+    assert.ok(reply.ok, JSON.stringify(reply));
+    assert.equal((await rows("ada", "desk.chat")).at(-1).thread, id);
+    assert.equal((await post("ada", "chan_requests", "x", { thread: `msg_${reply.id.slice(4)}` })).code, "rejected");
+    assert.equal((await post("ada", "chan_everyone", "x", { thread: id })).code, "rejected");
+    assert.ok((await run("sam", "desk.open_dm", { person: "person_victoria" })).ok);
+    assert.equal((await run("victoria", "desk.open_dm", { person: "person_sam" })).code, "rejected");
+    assert.ok((await names("victoria")).includes("chan_dmsamvictoria") && !(await names("mei")).includes("chan_dmsamvictoria"));
+
+    // Budgets: work stops at the cap, one project's budget isn't another's, and only some people can raise it.
+    const use = (p, project, amount, resource = "tokens") => run(p, "desk.use", { project, resource, amount });
+    const meter = async (p, project, r) => (await rows(p, "desk.projects")).find((x) => x.id === project)?.meters[r];
+    const before = await meter("mei", "proj_kits", "tokens");
+    assert.ok((await use("forge07", "proj_kits", 1_000)).ok);
+    assert.equal((await meter("mei", "proj_kits", "tokens")).used, before.used + 1_000);
+    assert.deepEqual((await use("forge07", "proj_kits", before.cap)).detail.because, ["budget.tokens"]);
+    assert.equal((await use("forge07", "proj_search", 1)).code, "not_found");
+    assert.equal((await use("forge07", "proj_kits", 1, "dollars")).code, "rejected");
+    assert.equal((await rows("wren", "desk.projects")).length, (await rows("victoria", "desk.projects")).length); // an assistant sees what its person sees
+    assert.deepEqual((await rows("lena", "desk.projects")).map((p) => p.id), ["proj_deals", "proj_sales"]);
+    const cap = (p, project, resource, amount) => run(p, "desk.set_cap", { project, resource, amount });
+    assert.equal((await cap("nadia", "proj_kits", "tokens", 1)).code, "denied");
+    assert.deepEqual((await cap("mei", "proj_finance", "tokens", 1)).detail.because, ["budget.not_your_own"]);
+    assert.ok((await cap("mei", "proj_kits", "compute", 5)).ok);
+    assert.deepEqual((await use("forge07", "proj_kits", 1, "compute")).detail.because, ["budget.compute"]);
+
+    // Too many at once: the rest of the burst is refused.
+    const burst = await Promise.all(Array.from({ length: 10 }, () => use("probe21", "proj_kits", 1)));
+    assert.equal(burst.filter((r) => r.ok).length, 4);
+    assert.deepEqual(burst.find((r) => !r.ok).detail.because, ["agent.rate"]);
+    await sleep(1100);
+
+    // Approval by rule: small amounts only, up to a total, and never for something that isn't spending.
+    assert.ok((await run("forge07", "desk.draft_app", { app: "app_kits", manifest: JSON.stringify(KITS) })).ok);
+    assert.ok((await run("sam", "desk.publish_app", { app: "app_kits", version: 1 })).ok);
+    const ask = async (cost) => `rec_${(await run("ada", "desk.create", kit(cost))).id.slice(4)}`;
+    const auto = (p, record) => run(p, "desk.auto_approve", { record, stage: "Approved" });
+    const big = await ask(1_240_000), dry = await check("ravi", "desk.approve", { record: big, stage: "Approved" });
+    assert.deepEqual([dry.allow, dry.because, dry.auto.allow, dry.auto.at_most, dry.auto.owner], [true, ["record.approve"], false, 150_000, "person_ada"]);
+    assert.ok(dry.checks.find((x) => x.id === "budget.dollars" && x.forbids && !x.met));
+    assert.deepEqual((await auto("pip", big)).detail.because, ["auto.person_total"]);
+    const dollars = await meter("mei", "proj_kits", "dollars");
+    const small = await Promise.all([1, 2, 3, 4].map(() => ask(150_000)));
+    assert.equal((await auto("lena", small[0])).code, "not_found");
+    assert.equal((await auto("wren", small[0])).code, "denied"); // she sees it because Victoria does, but it isn't Victoria's
+    for (const r of small.slice(0, 3)) assert.ok((await auto("pip", r)).ok);
+    assert.deepEqual((await auto("pip", small[3])).detail.because, ["auto.person_total"]);
+    assert.equal((await meter("mei", "proj_kits", "dollars")).used, dollars.used + 450_000);
+    const kept = (await rows("ada", "desk.records")).find((r) => r.id === small[0]);
+    assert.deepEqual([kept.approved_by, kept.made_by, kept.stage], ["policy", "person_ada", "Approved"]);
+    assert.ok((await cap("victoria", "proj_kits", "dollars", dollars.used + 460_000)).ok);
+    assert.deepEqual((await run("ravi", "desk.approve", { record: big, stage: "Approved" })).detail.because, ["budget.dollars"]);
+    const deal = (await rows("tomas", "desk.records")).find((r) => r.title === "Pell & Harrow");
+    assert.ok((await run("tomas", "desk.approve", { record: deal.id, stage: "Won" })).ok); // a deal earns, so no budget stops it
+
+    // Where someone is.
+    const po = await c.order("ada");
+    const away = await c.client.command(c.who.graceAway, "books/us", "books.approve_po", { po: `po_${po.id.slice(4)}` });
+    assert.deepEqual(away.detail.because, ["place.sign_off"]);
+    assert.equal((await check("grace", "books.approve_po", { po: `po_${po.id.slice(4)}` }, "books/us")).allow, true);
+    assert.ok((await c.approve("grace", `po_${po.id.slice(4)}`)).ok);
+
+    // Where a record came from, for those who may see it.
+    const past = (await c.client.history(c.who.ada, "desk/us", small[0])).answer;
+    assert.deepEqual(past.map((e) => [e.type, e.actor, e.for]), [["desk.record_created", "person_ada", null], ["desk.record_auto_approved", "agent_pip", "person_ada"]]);
+    assert.equal((await c.client.history(c.who.lena, "desk/us", small[0])).code, "not_found");
+
+    // Artifacts share their channel's access. Agents suggest, and a person accepts.
+    const art = async (p, id) => (await rows(p, "desk.artifacts")).find((a) => a.id === id);
+    assert.equal(await art("lena", "art_board"), undefined);
+    const plan = await art("nadia", "art_onboarding"), b1 = plan.blocks[0];
+    const block = (p, name, more) => run(p, `desk.${name}`, { artifact: "art_onboarding", block: "b1", base: 1, content: "# New title", ...more });
+    assert.deepEqual((await block("scribe12", "edit_block")).detail.because, ["agent.suggests"]);
+    assert.ok((await block("scribe12", "suggest_block")).ok);
+    assert.equal((await block("nadia", "edit_block")).code, "rejected"); // settle the suggestion first
+    const settle = (p, accept, suggestion) => run(p, "desk.settle_block", { artifact: "art_onboarding", block: "b1", accept, suggestion });
+    assert.equal((await settle("scribe12", 1, "# New title")).code, "denied");
+    assert.equal((await settle("nadia", 1, "# Something else")).code, "rejected");
+    assert.ok((await settle("nadia", 1, "# New title")).ok);
+    const now = (await art("nadia", "art_onboarding")).blocks[0];
+    assert.deepEqual([b1.version, now.version, now.content, now.by, now.suggestion], [1, 2, "# New title", "agent_scribe12", null]);
+    assert.equal((await block("victoria", "edit_block")).code, "rejected"); // she was looking at version 1
+    assert.ok((await block("victoria", "edit_block", { block: "new1", base: 0, after: "b1", content: "Hello" })).ok);
+    assert.deepEqual((await art("nadia", "art_onboarding")).blocks.slice(0, 3).map((b) => b.id), ["b1", "new1", "b2"]);
+    assert.ok((await block("victoria", "edit_block", { block: "new1", base: 1, content: "" })).ok);
+    assert.ok(!(await art("nadia", "art_onboarding")).blocks.some((b) => b.id === "new1"));
+    const made = await run("scribe12", "desk.make_artifact", { channel: "chan_people", kind: "slides", title: "New", blocks: JSON.stringify(["# One", "# Two"]) });
+    assert.deepEqual((await art("nadia", `art_${made.id.slice(4)}`)).blocks.map((b) => [b.content, b.by, b.for]), [["# One", "agent_scribe12", "person_nadia"], ["# Two", "agent_scribe12", "person_nadia"]]);
+
+    const rules = (await c.client.query(c.who.lena, "org", "org.policies")).answer.rules;
+    assert.ok(rules.length > 40 && rules.every((r) => r.about && r.kind && r.text.includes("@id")), JSON.stringify(rules[0]));
+    await c.agree();
+    const t = Date.now();
+    for (let i = 0; i < 5; i++) await Promise.all(["desk.records", "desk.chat", "desk.channels", "desk.projects", "desk.artifacts"].map((q) => rows("victoria", q)));
+    return `${rules.length} rules; all five lists take ${Math.round((Date.now() - t) / 5)} ms (debug build)`;
+  },
+
+  async killed(c) {
+    const before = await c.order("ada");
+    c.nodes.node_a.child.kill("SIGKILL");
+    const t = Date.now();
+    const during = await c.order("ada", { vendor: "Sent during the outage" });
+    assert.ok(during.ok, JSON.stringify(during));
+    const took = Date.now() - t;
+    assert.equal(during.node.id, "node_b");
+    const rows = (await c.orders("ada", { atLeast: during.slot })).answer.map((r) => r.id);
+    assert.deepEqual(rows.sort(), [before, during].map((r) => `po_${r.id.slice(4)}`).sort());
+    assert.ok(took < 30_000);
+    await c.boot("node_a");
+    await until("node_a is back", () => c.nodes.node_a.status());
+    await c.agree();
+    return `takeover, seen by a waiting client: ${took} ms`;
+  },
+
+  async frozen(c) {
+    const { child } = c.nodes.node_a;
+    child.kill("SIGSTOP");
+    const t = Date.now();
+    await until("node_b takes over", async () => {
+      const s = await c.nodes.node_b.status();
+      return s?.cells.every((x) => x.owning);
+    });
+    const took = Date.now() - t;
+    const id = `cmd_${newId()}`;
+    const during = await c.client.command(c.who.ada, "books/us", "books.request_po", ORDER, { id });
+    assert.equal(during.node.id, "node_b");
+    child.kill("SIGCONT");
+    // The old owner still thinks it's in charge. From its first answer it must refuse writes and fresh reads.
+    let refused = 0;
+    for (let i = 0; i < 40; i++) {
+      const path = "/v1/cells/books/us/queries/books.orders";
+      const headers = { ...(await sign(c.who.ada, "GET", path)), "stack-fresh": "true" };
+      const r = await c.nodes.node_a.request("GET", path, headers);
+      assert.notEqual(r.status, 200, "a replaced owner served a fresh read");
+      const text = JSON.stringify({ name: "books.request_po", body: ORDER }), w = `cmd_${newId()}`, to = "/v1/cells/books/us/commands";
+      const x = await c.nodes.node_a.request("POST", to, await sign(c.who.ada, "POST", to, text, w), text);
+      assert.equal(x.status, 503, JSON.stringify(x.json));
+      refused++;
+      await sleep(100);
+    }
+    await c.agree();
+    return `node_b took over after ${took} ms; the thawed owner was refused ${refused} of ${refused} times`;
+  },
+
+  async storage(c) {
+    c.store.faults.loseReply = true;
+    const lost = await c.order("ada");
+    assert.ok(lost.ok && !c.store.faults.loseReply);
+    // While the store is down nothing is accepted, or shown.
+    c.store.faults.offline = true;
+    let settled = false;
+    const pending = c.order("ada", { vendor: "Sent while storage was down" }).then((r) => ((settled = true), r));
+    await sleep(3000);
+    assert.equal(settled, false);
+    const seen = await c.orders("ada");
+    assert.equal(seen.answer.length, 1);
+    c.store.faults.offline = false;
+    const r = await pending;
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal((await c.orders("ada", { atLeast: r.slot })).answer.length, 2);
+    await c.agree();
+  },
+};
+
+const wanted = process.argv.slice(2);
+let failed = 0;
+await Promise.all(Object.entries(scenarios).filter(([n]) => !wanted.length || wanted.includes(n)).map(async ([name, run]) => {
+  let c;
+  try {
+    c = await cluster(name);
+    const note = await run(c);
+    await c.stop();
+    console.log(`ok    ${name}${note ? `: ${note}` : ""}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}: ${e.stack}`);
+    for (const n of Object.values(c?.nodes ?? {})) n.child.kill("SIGKILL");
+  }
+}));
+process.exit(failed ? 1 : 0);

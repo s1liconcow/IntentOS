@@ -1,0 +1,37 @@
+# The part of `org` that people can reach. Founding it and starting sessions are the node's own work.
+[app]
+name    = "org"
+version = "0.1.0"
+
+[cells]
+class     = "org"
+tables    = ["principal", "session", "policy_version"]
+linger_ms = 20
+
+[objects.person]
+label = "internal"
+view  = "end_person"
+
+[commands."org.end_person"]
+action = "end_person"
+object = "person"
+[commands."org.end_person".body]
+person = { type = "string", min = 1, max = 80 }
+
+[objects.agent]
+label = "internal"
+view  = "end_agent"
+
+[commands."org.end_agent"]
+action = "end_agent"
+object = "agent"
+[commands."org.end_agent".body]
+agent = { type = "string", min = 1, max = 80 }
+
+[queries."org.people"]
+action = "view_people"
+[queries."org.policies"]
+action = "view_policy"
+
+[limits]
+memory_mb = 0

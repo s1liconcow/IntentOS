@@ -1,0 +1,167 @@
+# `desk`: runs thin apps. A thin app is a manifest, kept as data. It has no code and grants nothing.
+[app]
+name    = "desk"
+version = "0.1.0"
+
+[cells]
+class     = "desk"
+tables    = ["app", "record", "project", "meter", "channel", "message", "artifact", "block"]
+linger_ms = 20
+
+[objects.app]
+label = "internal"
+view  = "view_app"
+[objects.rec]
+label = "internal"
+view  = "view_record"
+[objects.proj]
+label = "internal"
+view  = "view_project"
+# Messages and artifacts are judged as the channel they're in.
+[objects.chan]
+label = "internal"
+view  = "view_channel"
+[objects.msg]
+label = "internal"
+view  = "view_channel"
+[objects.art]
+label = "internal"
+view  = "view_channel"
+
+[commands."desk.import"]
+action = "import"
+
+[commands."desk.draft_app"]
+action = "draft_app"
+[commands."desk.draft_app".body]
+app      = { type = "string", min = 5, max = 40 }
+manifest = { type = "string", min = 2, max = 16000 }
+
+[commands."desk.publish_app"]
+action = "publish_app"
+object = "app"
+[commands."desk.publish_app".body]
+app     = { type = "string", min = 5, max = 40 }
+version = { type = "integer", min = 1, max = 1_000_000 }   # publish what you looked at
+
+[commands."desk.create"]
+action  = "create_record"
+creates = { kind = "rec", type = "Record", by = "owner", attrs = ["app", "cost_center", "amount"] }
+[commands."desk.create".body]
+app         = { type = "string", min = 5, max = 40 }
+kind        = { type = "string", min = 1, max = 40 }
+cost_center = { type = "string", min = 1, max = 40 }
+amount      = { type = "integer", min = 0, max = 100_000_000_000 }
+fields      = { type = "string", min = 2, max = 8000 }
+
+[commands."desk.move"]
+action = "move_record"
+object = "record"
+[commands."desk.move".body]
+record = { type = "string", min = 1, max = 80 }
+stage  = { type = "string", min = 1, max = 40 }
+
+[commands."desk.approve"]
+action = "approve_record"
+object = "record"
+auto   = "desk.auto_approve"
+[commands."desk.approve".body]
+record = { type = "string", min = 1, max = 80 }
+stage  = { type = "string", min = 1, max = 40 }
+
+[commands."desk.auto_approve"]      # approved by a rule, with nobody deciding
+action = "auto_approve"
+object = "record"
+[commands."desk.auto_approve".body]
+record = { type = "string", min = 1, max = 80 }
+stage  = { type = "string", min = 1, max = 40 }
+
+[commands."desk.use"]               # what an agent's work took
+action  = "use_resource"
+object  = "project"
+measure = { amount = "amount", unit = "resource" }
+[commands."desk.use".body]
+project  = { type = "string", min = 1, max = 60 }
+resource = { type = "string", min = 1, max = 20 }
+amount   = { type = "integer", min = 1, max = 1_000_000_000_000 }
+
+[commands."desk.set_cap"]
+action = "set_cap"
+object = "project"
+[commands."desk.set_cap".body]
+project  = { type = "string", min = 1, max = 60 }
+resource = { type = "string", min = 1, max = 20 }
+amount   = { type = "integer", min = 0, max = 1_000_000_000_000 }
+
+[commands."desk.open_dm"]
+action = "open_dm"
+[commands."desk.open_dm".body]
+person = { type = "string", min = 8, max = 80 }
+
+[commands."desk.post"]
+action = "post_message"
+object = "channel"
+[commands."desk.post".body]
+channel = { type = "string", min = 1, max = 120 }
+text    = { type = "string", min = 1, max = 2000 }
+thread  = { type = "string", min = 1, max = 80, optional = true }
+about   = { type = "string", min = 1, max = 80, optional = true }
+
+[commands."desk.make_artifact"]
+action = "make_artifact"
+object = "channel"
+[commands."desk.make_artifact".body]
+channel = { type = "string", min = 1, max = 120 }
+kind    = { type = "string", min = 1, max = 20 }
+title   = { type = "string", min = 1, max = 100 }
+blocks  = { type = "string", min = 2, max = 30000 }   # a JSON list of texts
+
+[commands."desk.edit_block"]
+action = "edit_artifact"
+object = "artifact"
+[commands."desk.edit_block".body]
+artifact = { type = "string", min = 1, max = 80 }
+block    = { type = "string", min = 1, max = 40 }
+base     = { type = "integer", min = 0, max = 1_000_000 }   # the version being changed; 0 adds a block
+after    = { type = "string", min = 0, max = 40, optional = true }
+content  = { type = "string", min = 0, max = 8000 }         # nothing takes the block out
+
+[commands."desk.suggest_block"]
+action = "suggest_edit"
+object = "artifact"
+[commands."desk.suggest_block".body]
+artifact = { type = "string", min = 1, max = 80 }
+block    = { type = "string", min = 1, max = 40 }
+base     = { type = "integer", min = 0, max = 1_000_000 }
+after    = { type = "string", min = 0, max = 40, optional = true }
+content  = { type = "string", min = 0, max = 8000 }
+
+[commands."desk.settle_block"]      # accept or turn down a suggestion
+action = "edit_artifact"
+object = "artifact"
+[commands."desk.settle_block".body]
+artifact   = { type = "string", min = 1, max = 80 }
+block      = { type = "string", min = 1, max = 40 }
+accept     = { type = "integer", min = 0, max = 1 }
+suggestion = { type = "string", min = 0, max = 8000 }       # what you looked at
+
+[queries."desk.records"]
+rows   = true
+offers = ["desk.move", "desk.approve"]
+[queries."desk.apps"]
+rows   = true
+offers = ["desk.publish_app"]
+[queries."desk.projects"]
+rows   = true
+offers = ["desk.set_cap"]
+[queries."desk.channels"]
+rows   = true
+offers = ["desk.post"]
+[queries."desk.chat"]
+rows   = true
+[queries."desk.artifacts"]
+rows   = true
+offers = ["desk.edit_block"]
+
+[limits]
+memory_mb = 64

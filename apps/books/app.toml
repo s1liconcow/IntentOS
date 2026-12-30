@@ -1,0 +1,43 @@
+# What `books` may use, and how the host should judge each request (spec section 5.5).
+[app]
+name    = "books"
+version = "0.1.0"
+
+[cells]
+class     = "books"                   # one cell per legal entity: books/{entity}
+tables    = ["purchase_order", "account", "period", "journal", "posting", "trial_balance"]
+linger_ms = 20
+
+[objects.po]
+label = "internal"
+view  = "view_po"                     # what someone needs before they're told it exists
+
+[commands."books.open_entity"]
+action = "open_entity"
+
+[commands."books.request_po"]
+action  = "request_po"
+# There's nothing to describe yet, so policy judges the object this command would create.
+creates = { kind = "po", type = "PurchaseOrder", by = "requested_by", attrs = ["cost_center", "amount"] }
+[commands."books.request_po".body]
+vendor      = { type = "string", min = 1, max = 120 }
+purpose     = { type = "string", min = 1, max = 400 }
+cost_center = { type = "string", min = 1, max = 40 }
+currency    = { type = "string", min = 3, max = 3 }
+amount      = { type = "integer", min = 1, max = 100_000_000_000 }
+
+[commands."books.approve_po"]
+action = "approve_po"
+object = "po"                         # the body field that names the object
+[commands."books.approve_po".body]
+po = { type = "string", min = 1, max = 80 }
+
+[queries."books.orders"]
+rows   = true                         # each row is an object; policy decides on each one
+offers = ["books.approve_po"]         # say whether the caller could do this to each row
+
+[queries."books.ledger"]
+action = "view_ledger"
+
+[limits]
+memory_mb = 64

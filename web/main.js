@@ -1,0 +1,95 @@
+import { $, draw, el, face, icon, nameOf, whois } from "./ui.js";
+import { P, actAs, changed, ended, health, onChange, start, travel } from "./platform.js";
+import { PEOPLE } from "./seed.js";
+import { THEMES, paint } from "./office.js";
+import { closeWindow, focusWindow, minimize, openWindow, showView, tidy, whenWindowsChange, windows } from "./os.js";
+import { openEngine, openOrders, openShop, openWelcome } from "./windows.js";
+import { openResources } from "./resources.js";
+import { openRules } from "./graph.js";
+import { openArtifact } from "./artifacts.js";
+import { openApp } from "./thin.js";
+import { chat, drawChat, stepAside, toggleChat, unreadCount, wireChat } from "./chat.js";
+import { APP, story, tell, whenDrafted } from "./story.js";
+import { drawTour, firstVisit, startTour, tour, touring } from "./tour.js";
+
+// ---------- the room
+
+let theme = "golden";
+try { theme = THEMES[localStorage.theme] ? localStorage.theme : theme; } catch { /* no storage */ }
+function dress(name) {
+  theme = name;
+  try { localStorage.theme = name; } catch { /* no storage */ }
+  document.documentElement.dataset.office = name;
+  paint($("view"), name);
+  top();
+}
+let painting;
+addEventListener("resize", () => { clearTimeout(painting); painting = setTimeout(() => paint($("view"), theme), 120); });
+
+function top() {
+  draw($("themes"), theme, () => Object.entries(THEMES).map(([id, t]) => el("button", { type: "button", title: t.name, data: { key: id }, aria: { label: t.name, pressed: String(id === theme) }, style: { "--a": t.sky[1], "--b": t.sky[3] }, onclick: () => dress(id) })));
+  const h = health();
+  draw($("health"), [h, P.ready], () => [el("span", { className: `dot ${!P.ready ? "wait" : h === "All systems normal" ? "good" : "bad"}` }), el("span", {}, h)]);
+  const away = P.away.has(P.person);
+  draw($("me"), [P.person, away], () => [face(P.person, "small"), el("span", {}, el("small", {}, away ? "Travelling, acting as" : "Acting as"), nameOf(P.person))]);
+  draw($("people"), [P.person, away, P.principals.map((p) => p.state)], () => [el("div", { className: "where" }, el("p", { className: "soft" }, `Where ${nameOf(P.person).split(" ")[0]} is`), el("div", { className: "pick", aria: { role: "group", label: "Where they are" } }, ...[[false, "In the office"], [true, "Travelling abroad"]].map(([v, name]) => el("button", { type: "button", data: { key: `away-${v}` }, aria: { pressed: String(v === away) }, onclick: () => travel(v) }, name)))), ...PEOPLE.map((p) => el("button", { type: "button", data: { key: p.id }, className: ended(p.id) ? "gone" : "", aria: { pressed: String(p.id === P.person) }, onclick: () => { actAs(p.id); $("people").hidePopover(); } }, face(p.id, "small"), el("span", {}, p.name, el("small", {}, ended(p.id) ? "Access ended" : p.title))))]);
+}
+const tick = () => { $("clock").textContent = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
+setInterval(tick, 10_000);
+tick();
+
+// ---------- the dock
+
+function dock() {
+  const live = P.apps.filter((a) => a.live);
+  const items = [
+    ["shop", "App store", "store", "#c98ad0", openShop, P.apps.filter((a) => a.live_version !== a.draft_version).length], ["artifacts", "Artifacts", "doc", "#86b36b", () => openArtifact(), P.artifacts.reduce((n, a) => n + a.blocks.filter((b) => b.suggestion != null).length, 0)],
+    ["pulse", "Resources", "chart", "#7fb2c9", openResources], ["rules", "Policy", "rules", "#7f9fe0", () => openRules()],
+    null,
+    ["orders", "Purchase orders", "receipt", "#d3a94f", () => openOrders()],
+    ...live.sort((a, b) => (a.id === APP) - (b.id === APP)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id)]),
+    null,
+    ["engine", "Engine room", "engine", "#9aa7b5", openEngine],
+  ];
+  draw($("dock"), [items.map((i) => i?.filter((x) => typeof x !== "function")), [...windows.values()].map((w) => [w.id, w.min, w.node.classList.contains("front")])], () => items.map((i) => {
+    if (!i) return el("hr");
+    const [id, name, glyph, accent, go, count] = i, w = windows.get(id);
+    return el("button", { type: "button", className: w ? "open" : "", style: { "--app": accent }, data: { key: id, app: id }, aria: { label: name }, onclick: () => {
+      stepAside();
+      closeWindow("welcome");
+      w && !w.min && w.node.classList.contains("front") && innerWidth >= 820 ? minimize(id) : go();
+    } }, icon(glyph, 24), el("span", {}, name), count > 0 && el("i", {}, String(count)));
+  }));
+  const n = unreadCount(), on = innerWidth < 820 ? document.body.classList.contains("chatting") : chat.size !== "closed";
+  draw($("chat-toggle"), [n, on], () => [icon("chat", 24), el("span", {}, "Chat"), n > 0 && !on && el("i", {}, String(n))]);
+  $("chat-toggle").setAttribute("aria-pressed", String(on));
+}
+whenWindowsChange(() => queueMicrotask(dock));
+
+// ---------- putting it together
+
+onChange(() => {
+  top();
+  drawChat();
+  dock();
+  drawTour();
+  for (const w of windows.values()) if (!w.min) w.update?.();
+});
+$("show-view").onclick = showView;
+$("tidy").onclick = tidy;
+$("tour-again").onclick = startTour;
+$("home").onclick = openWelcome;
+$("chat-toggle").onclick = toggleChat;
+wireChat();
+// The first draft opens by itself, once, if there's room beside the chat.
+whenDrafted(() => { if (!touring() && !windows.has(`${APP}:draft`) && innerWidth >= 1100) { const front = [...windows.values()].find((w) => w.node.classList.contains("front")); openApp(APP, true); if (front) focusWindow(front.id); } });
+
+try { delete sessionStorage.retried; } catch { /* no storage */ }
+dress(theme);
+if (firstVisit()) startTour();
+else openWelcome();
+changed();
+start().then(tell).catch((e) => { P.failed = e.message; changed(); });
+
+// For tests/page.mjs.
+window.desk = { P, story, tour, chat, windows, openWindow, whois };

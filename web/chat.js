@@ -1,0 +1,206 @@
+// The chat drawer: channels, direct messages and each person's own assistant, with a thread for every piece of work.
+import { $, clock, draw, el, face, icon, isAgent, money, nameOf, whois } from "./ui.js";
+import { DESK, P, appOf, changed, channelOf, ended, kindOf, run } from "./platform.js";
+import { APP, story } from "./story.js";
+import { commandButton } from "./parts.js";
+import { openApp, steps } from "./thin.js";
+import { openArtifact } from "./artifacts.js";
+import { origin } from "./origin.js";
+import { answer } from "./assist.js";
+import { PEOPLE, chanOf, dmOf, helperOf } from "./seed.js";
+
+export const REQUESTS = "chan_requests";
+const saved = (k, or) => { try { return JSON.parse(localStorage[k]) ?? or; } catch { return or; } };
+const save = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch { /* no storage */ } };
+
+/** `size` is closed, side or wide. `pane` is which part shows when there's room for one. */
+export const chat = { size: saved("drawer", innerWidth < 1100 ? "closed" : "side"), channel: REQUESTS, thread: null, pane: "talk" };
+const phone = () => innerWidth < 820;
+
+// ---------- what's been read, kept in this browser
+
+const read = saved("read", { since: (Date.now() - 100 * 60_000) * 1000 });
+const readTo = (channel) => read[`${P.person} ${channel}`] ?? read.since;
+const unread = (id) => { const from = readTo(id); return P.messages.filter((m) => m.channel === id && m.at > from && m.author !== P.person).length; };
+export const unreadCount = () => P.channels.reduce((n, c) => n + (visible() && c.id === chat.channel ? 0 : unread(c.id)), 0);
+const visible = () => (phone() ? document.body.classList.contains("chatting") : chat.size !== "closed");
+function markRead() {
+  const last = P.messages.findLast((m) => m.channel === chat.channel)?.at ?? 0;
+  if (!visible() || document.hidden || last <= readTo(chat.channel)) return;
+  read[`${P.person} ${chat.channel}`] = last;
+  save("read", read);
+}
+
+// ---------- opening things
+
+export function setSize(size) {
+  chat.size = size;
+  if (size === "wide" && chat.pane === "list") chat.pane = "talk";
+  save("drawer", size);
+  document.body.dataset.drawer = size;
+  changed();
+}
+export function showChat(channel, thread = null) {
+  if (channel) Object.assign(chat, { channel, thread, pane: thread ? "thread" : "talk" });
+  document.body.classList.add("chatting");
+  if (!phone() && chat.size === "closed") setSize("side");
+  drawChat();
+  for (const id of ["messages", "replies"]) $(id).scrollTop = $(id).scrollHeight;
+  changed();
+}
+export const hideChat = () => { document.body.classList.remove("chatting"); if (!phone()) setSize("closed"); else changed(); };
+export const toggleChat = () => (visible() ? hideChat() : showChat());
+
+/** Sends a colleague a direct message, opening the conversation if there isn't one. */
+export async function askColleague(person, text, about) {
+  const id = dmOf(P.person, person), as = P.person;
+  if (!channelOf(id)) await run(DESK, "desk.open_dm", { person }, { as });
+  for (let i = 0; i < 40 && !channelOf(id); i++) await new Promise((r) => setTimeout(r, 200)); // until it's in the list
+  if (text) await run(DESK, "desk.post", { channel: id, text, ...(about && { about }) }, { what: "Message", place: "chat", as });
+  showChat(id);
+}
+
+// ---------- drawing
+
+const other = (c) => c.members.people.find((p) => p !== P.person) ?? c.members.people[0];
+const helperIn = (c) => c.members.agents[0];
+export const titleOf = (c) => (c.kind === "direct" ? nameOf(other(c)) : c.kind === "assistant" ? nameOf(helperIn(c)) : c.name);
+const signOf = (c, size = 16) => (c.kind === "direct" ? face(other(c), "tiny") : c.kind === "assistant" ? face(helperIn(c), "tiny") : icon(c.kind === "open" ? "hash" : "lock", size));
+function aboutLine(c) {
+  if (c.kind === "assistant") return `Your ${whois(helperIn(c)).title.toLowerCase()}. ${c.topic}.`;
+  if (c.kind === "direct") return `${whois(other(c)).title}. Only the two of you can read this.`;
+  return `${c.topic}. ${c.kind === "open" ? "Open to everyone" : `Private to ${[...c.members.teams.map((t) => ({ eng: "Engineering", exec: "Victoria", finance: "Finance", people: "People", sales: "Sales" })[t]), ...(c.id === "chan_leadership" ? ["the heads of each team"] : [])].join(" and ")}`}.`;
+}
+
+/** What a message points at: a record, an order, an app or an artifact, with whatever the reader may do about it. */
+function find(id) {
+  if (id.startsWith("rec_")) return P.records.find((r) => r.id === id);
+  if (id.startsWith("po_")) return P.orders.find((o) => o.id === id);
+  return id.startsWith("app_") ? appOf(id) : P.artifacts.find((a) => a.id === id);
+}
+const KIND = { doc: "Document", slides: "Presentation", sheet: "Sheet", dashboard: "Dashboard" };
+function attached(id) {
+  const it = find(id), box = (glyph, title, line, ...acts) => el("div", { className: "about" }, el("span", { className: "glyph" }, icon(glyph, 18)), el("div", {}, el("b", {}, title), line), el("div", { className: "acts" }, ...acts));
+  if (!it) return P.ready && el("div", { className: "about soft" }, `${nameOf(P.person)} can't open what's attached here.`);
+  if (id.startsWith("rec_")) {
+    const kind = kindOf(it), m = appOf(it.app)?.live;
+    return kind && box(m.icon, nameOf(it.title), el("span", { className: "soft" }, origin(id, it.made_by, { what: it.title }), ` ${m.name}. ${it.amount ? `${money(it.amount)}, ` : ""}${it.stage.toLowerCase()}${it.approved_by ? ` by ${nameOf(it.approved_by)}` : ""}`),
+      ...steps(it, kind, m, "chat", true), el("button", { type: "button", className: "quiet", data: { key: `see-${id}` }, onclick: () => { stepAside(); openApp(it.app); } }, "Open"));
+  }
+  if (id.startsWith("po_")) return box("receipt", it.vendor, el("span", { className: "soft" }, `${money(it.amount)}, ${it.approved_by ? `approved by ${nameOf(it.approved_by)}` : "waiting for approval"}`),
+    !it.approved_by && commandButton({ label: "Approve", may: it.may["books.approve_po"], cell: "books/us", name: "books.approve_po", body: { po: id }, what: `Approve ${it.vendor}, ${money(it.amount)}`, place: "chat", key: `chat-${id}`, about: id }));
+  if (id.startsWith("app_")) {
+    const waiting = it.live_version !== it.draft_version, m = waiting ? it.draft : it.live;
+    return box(m.icon, m.name, el("span", { className: "soft" }, origin(id, it.drafted_by, { what: m.name }), waiting ? ` Draft ${it.draft_version}, not published` : ` Version ${it.live_version}, in use`),
+      waiting && publishButton(it, "chat"), el("button", { type: "button", data: { key: `see-${id}` }, onclick: () => { stepAside(); openApp(id, waiting); } }, waiting ? "Preview" : "Open"));
+  }
+  return box(it.kind, it.title, el("span", { className: "soft" }, origin(id, it.made_by, { what: it.title }), ` ${KIND[it.kind]}`), el("button", { type: "button", data: { key: `see-${id}` }, onclick: () => { stepAside(); openArtifact(id); } }, "Open"));
+}
+export const publishButton = (a, place) => commandButton({ label: a.live ? "Publish update" : "Publish", may: a.may["desk.publish_app"], cell: DESK, name: "desk.publish_app", body: { app: a.id, version: a.draft_version }, what: `Publish ${a.draft.name}`, place, key: `pub-${a.id}-${place}`, about: a.id });
+/** Makes room for a window that something in the chat opened. */
+export function stepAside() {
+  document.body.classList.remove("chatting");
+  if (chat.size === "wide") setSize("side");
+}
+
+function line(m, prev, replies, isRoot) {
+  const agent = isAgent(m.author), day = (x) => new Date(x.at / 1000).toDateString(), fresh = isRoot && (!prev || day(prev) !== day(m));
+  const same = prev && !fresh && prev.author === m.author && m.at - prev.at < 300e6 && !prev._last;
+  m._last = replies?.length > 0;
+  const who = replies && [...new Set(replies.map((r) => r.author))];
+  return [
+    fresh && el("li", { className: "day" }, day(m) === new Date().toDateString() ? "Today" : new Date(m.at / 1000).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })),
+    el("li", { className: `${same ? "same" : ""} ${agent ? "from-agent" : ""}`, data: { msg: m.id } }, face(m.author), el("div", {},
+      el("p", { className: "from" }, el("b", {}, nameOf(m.author)), agent && el("span", { className: "tag" }, `agent for ${nameOf(m.for).split(" ")[0]}`), origin(m.id, m.author, { what: "this message" }), el("time", {}, clock(m.at))),
+      el("p", { className: "words" }, m.text), m.about && attached(m.about),
+      isRoot && (replies.length ? el("button", { type: "button", className: `thread ${chat.thread === m.id ? "on" : ""}`, data: { key: `thread-${m.id}` }, onclick: () => showChat(chat.channel, m.id) }, ...who.slice(0, 5).map((w) => face(w, "tiny")), el("b", {}, `${replies.length} ${replies.length === 1 ? "reply" : "replies"}`), el("span", {}, `last from ${nameOf(replies.at(-1).author)}`))
+        : el("button", { type: "button", className: "reply", data: { key: `reply-${m.id}` }, onclick: () => { showChat(chat.channel, m.id); $("answer").focus(); } }, icon("reply", 14), "Reply in thread")))),
+  ];
+}
+const low = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+
+const CHIPS = {
+  assistant: ["What needs me?", "Who's near their budget?", "Approve my small ones", "Start a doc for the board"],
+  requests: ["Add a delivery address", "What are we spending on tokens?"],
+};
+
+export function drawChat() {
+  const body = document.body;
+  if (body.dataset.drawer !== chat.size) body.dataset.drawer = chat.size;
+  if (P.channels.length && !channelOf(chat.channel)) Object.assign(chat, { channel: REQUESTS, thread: null, pane: "talk" });
+  if (chat.thread && !P.messages.some((m) => m.id === chat.thread) && P.messages.length) Object.assign(chat, { thread: null, pane: "talk" });
+  const c = channelOf(chat.channel), box = $("chat"), here = P.messages.filter((m) => m.channel === chat.channel);
+  markRead();
+  box.dataset.pane = chat.pane;
+  box.classList.toggle("threaded", !!chat.thread);
+  box.inert = !visible();
+
+  // The channel list
+  const counts = Object.fromEntries(P.channels.map((x) => [x.id, unread(x.id)]));
+  draw($("channels"), [P.channels.map((x) => x.id), counts, chat.channel, P.person, P.principals.length], () => {
+    const item = (x) => el("li", {}, el("button", { type: "button", className: counts[x.id] ? "new" : "", data: { key: x.id }, aria: { current: String(x.id === chat.channel) }, onclick: () => showChat(x.id) }, signOf(x), el("span", {}, titleOf(x), x.kind === "assistant" && el("small", {}, whois(helperIn(x)).title)), counts[x.id] > 0 && el("i", {}, String(counts[x.id]))));
+    const of = (...kinds) => P.channels.filter((x) => kinds.includes(x.kind)), dms = of("direct"), has = new Set(dms.map(other));
+    const more = el("select", { aria: { label: "Message a colleague" }, data: { key: "new-dm" }, onchange: (e) => e.target.value && askColleague(e.target.value) }, el("option", { value: "" }, "Message a colleague"), ...PEOPLE.filter((p) => p.id !== P.person && !has.has(p.id) && !ended(p.id)).map((p) => el("option", { value: p.id }, p.name)));
+    return [el("h3", {}, "Yours"), el("ul", {}, ...of("assistant").map(item)), el("h3", {}, "Channels"), el("ul", {}, ...of("open").map(item), ...of("team").map(item)), el("h3", {}, "Direct messages"), el("ul", {}, ...dms.map(item)), more];
+  });
+
+  // Who's who at the top
+  const rest = unreadCount();
+  draw($("chat-title"), [c?.id, rest, P.person, chat.pane, !!c], () => [el("button", { type: "button", id: "pick-channel", data: { key: "pick" }, aria: { label: "Choose a channel", expanded: String(chat.pane === "list") }, onclick: () => { chat.pane = chat.pane === "list" ? "talk" : "list"; drawChat(); } }, c ? signOf(c, 17) : icon("chat", 17), el("h2", {}, c ? titleOf(c) : "Chat"), rest > 0 && el("i", {}, String(rest)))]);
+  $("chat-topic").textContent = c ? aboutLine(c) : "";
+  draw($("chat-tools"), [chat.size, story.paused, story.done, c?.id === REQUESTS], () => [
+    c?.id === REQUESTS && !story.done && el("button", { type: "button", id: "pause", className: "wbtn text", data: { key: "pause" }, onclick: () => { story.paused = !story.paused; changed(); } }, story.paused ? "Resume" : "Pause"),
+    el("button", { type: "button", id: "widen", className: "wbtn", title: chat.size === "wide" ? "Make the chat smaller" : "Make the chat bigger", aria: { label: chat.size === "wide" ? "Make the chat smaller" : "Make the chat bigger" }, data: { key: "widen" }, onclick: () => setSize(chat.size === "wide" ? "side" : "wide") }, icon(chat.size === "wide" ? "shrink" : "grow", 16)),
+    el("button", { type: "button", className: "wbtn", title: "Close the chat", aria: { label: "Close the chat" }, data: { key: "shut" }, onclick: hideChat }, icon("close", 16)),
+  ]);
+
+  // The channel
+  const roots = here.filter((m) => !m.thread), under = (id) => here.filter((m) => m.thread === id), refs = here.filter((m) => m.about).map((m) => find(m.about));
+  const list = $("messages"), stick = low(list) || list._channel !== chat.channel;
+  list._channel = chat.channel;
+  draw(list, [here.map((m) => m.id), refs, P.ready, !!c, ended(P.person), chat.channel, chat.thread, P.person], () => {
+    if (!roots.length) return el("li", { className: "soft" }, !P.ready ? "The chat opens when the first node is up." : ended(P.person) ? `${nameOf(P.person)}'s access has ended, so there's nothing they can read.` : c ? "Nobody's written anything yet." : "Reading the channels…");
+    return roots.map((m, i) => line(m, roots[i - 1], under(m.id), true));
+  });
+  if (stick) list.scrollTop = list.scrollHeight;
+  const typing = (thread) => { const t = story.typing; return t && t.channel === chat.channel && (t.thread ?? null) === thread ? `${nameOf(t.as)} is writing` : ""; };
+  $("typing").textContent = typing(null) || (story.typing?.channel === chat.channel && story.typing.thread !== chat.thread ? `${nameOf(story.typing.as)} is writing in a thread` : "");
+  const draft = chat.channel === REQUESTS && appOf(APP), waiting = draft && draft.live_version !== draft.draft_version;
+  draw($("pinned"), [waiting, draft?.draft_version, draft?.draft?.name, draft?.may?.["desk.publish_app"], P.person], () => waiting && [
+    el("div", {}, el("b", {}, draft.draft.name), el("span", {}, `Draft ${draft.draft_version}, ${draft.draft.kinds[0].fields.length} fields`)),
+    el("button", { type: "button", data: { key: "pin-preview" }, onclick: () => { stepAside(); openApp(APP, true); } }, "Preview"),
+    publishButton(draft, "chat"),
+  ]);
+  const said = P.receipts.get("chat");
+  $("chat-error").textContent = said && !said.ok ? said.why : "";
+  draw($("chips"), [c?.kind, chat.channel === REQUESTS && !!draft], () => (CHIPS[c?.kind] ?? (chat.channel === REQUESTS ? CHIPS.requests.slice(draft ? 0 : 1) : [])).map((t) => el("button", { type: "button", onclick: () => post(t) }, t)));
+  $("say").disabled = $("answer").disabled = !P.ready || !c;
+  $("say").placeholder = !c ? "" : c.id === REQUESTS ? "Ask Atlas to change the app" : c.kind === "assistant" ? `Ask ${titleOf(c)}` : c.kind === "direct" ? `Message ${titleOf(c).split(" ")[0]}` : `Write in ${c.name}`;
+  $("chat-note").textContent = c?.kind === "direct" ? `${titleOf(c).split(" ")[0]} won't answer by themselves. Act as them to reply.` : "";
+
+  // The thread
+  const root = P.messages.find((m) => m.id === chat.thread), replies = root ? under(root.id) : [], box2 = $("replies"), stick2 = low(box2) || box2._thread !== chat.thread;
+  box2._thread = chat.thread;
+  draw(box2, [root?.id, replies.map((m) => m.id), refs, P.person], () => root && [line(root, null), el("li", { className: "day" }, replies.length ? `${replies.length} ${replies.length === 1 ? "reply" : "replies"}` : "No replies yet"), ...replies.map((m, i) => line(m, replies[i - 1]))]);
+  if (stick2) box2.scrollTop = box2.scrollHeight;
+  $("thread-typing").textContent = root ? typing(root.id) : "";
+  $("thread-in").textContent = c ? titleOf(c) : "";
+}
+
+export async function post(text, thread = null) {
+  const as = P.person, channel = chat.channel, r = await run(DESK, "desk.post", { channel, text, ...(thread && { thread }) }, { what: "Message", place: "chat", as });
+  if (!r.ok) return;
+  for (const id of ["messages", "replies"]) $(id).scrollTop = $(id).scrollHeight;
+  await answer(text.trim(), channelOf(channel), thread ?? `msg_${r.id.slice(4)}`, as);
+}
+export function wireChat() {
+  for (const [form, input, thread] of [["say-form", "say", () => null], ["answer-form", "answer", () => chat.thread]]) $(form).onsubmit = (e) => {
+    e.preventDefault();
+    const text = $(input).value.trim();
+    if (!text) return;
+    $(input).value = "";
+    post(text, thread());
+  };
+  $("thread-back").onclick = () => showChat(chat.channel);
+}
+export { chanOf, helperOf };

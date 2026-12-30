@@ -1,0 +1,459 @@
+// Drives the desktop's own controls in Chrome.  node tests/page.mjs [shots-dir] [name ...]   (needs playwright and serve.mjs running)
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)("playwright");
+const url = process.env.URL ?? "http://localhost:8787/", [shots, ...only] = process.argv.slice(2);
+const browser = await chromium.launch();
+
+async function open(name, size = { width: 1440, height: 900 }, first = false) {
+  const page = await (await browser.newContext({ viewport: size })).newPage();
+  if (!first) await page.addInitScript(() => { localStorage.toured2 = 1; });
+  page.setDefaultTimeout(45_000);
+  page.on("pageerror", (e) => { console.log(`[${name}] ${e.stack}`); process.exitCode = 1; });
+  const t = Date.now();
+  await page.goto(url);
+  await up(page);
+  return { page, ms: Date.now() - t, shot: async (n) => { if (shots) { await page.waitForTimeout(350); await page.screenshot({ path: `${shots}/${name}-${n}.png` }); } } };
+}
+const up = (page) => page.waitForFunction(() => window.desk?.P.ready && desk.P.apps.length && desk.P.messages.length && desk.P.projects.length && desk.P.rules.length && desk.P.artifacts.length);
+const as = async (page, who) => {
+  await page.click("#me");
+  await page.locator("#people button", { hasText: who }).click();
+  await page.waitForFunction((n) => desk.P.principals.length && document.querySelector("#me").textContent.includes(n), who);
+};
+const app = async (page, id) => { await page.click(`#dock [data-app="${id}"]`); };
+const win = (page, name) => page.locator(".window:not(.hidden)", { has: page.getByRole("heading", { name, exact: true, level: 2 }) });
+const refused = (w, text) => w.locator(".receipt", { hasText: text }).waitFor();
+const channel = async (page, id) => { if (await page.locator("#channels").isHidden()) await page.click("#pick-channel"); await page.click(`#channels [data-key="${id}"]`); };
+const thread = (page) => page.locator('[data-key="thread-msg_storya00"]').click();
+/** Answers the checks that open before something is signed off. */
+const decide = async (page, text) => { const box = page.locator("#check"); if (text) await box.getByText(text).first().waitFor(); await box.locator('[data-key="decide"]').click(); return box; };
+const refusedCheck = async (page, text) => { const box = await decide(page); await box.locator(".outcome", { hasText: text }).waitFor(); await page.keyboard.press("Escape"); };
+const pause = (page) => page.evaluate(() => { desk.story.paused = true; });
+const intact = async (page) => assert.deepEqual(await page.evaluate(() => desk.P.problems), []);
+
+const runs = {
+  async story() {
+    const { page, ms, shot } = await open("story");
+    await page.waitForFunction(() => desk.story.done, null, { timeout: 70_000 });
+    await thread(page);
+    const said = await page.locator("#replies").textContent();
+    assert.match(said, /I tried a few things that should fail, and they did/);
+    assert.match(said, /agent\.never_publishes/);
+    assert.equal(await page.locator("#messages > li[data-msg]").count(), 2); // the agents' work is in one thread, not in the channel
+    await shot("ready");
+    // Change it by asking in the thread, then publish as someone who may.
+    await page.fill("#answer", "Add a delivery address");
+    await page.click("#answer-form button");
+    await page.locator("#replies").getByText("Added Delivery address as an optional text field. That's draft 3.").waitFor();
+    const draft = win(page, "Starter kits");
+    await draft.getByLabel("Delivery address").waitFor();
+    await as(page, "Nadia Haddad");
+    await draft.getByRole("button", { name: "Publish" }).click();
+    await page.locator("#check").getByText("A rule stops you doing this").waitFor();
+    await shot("blocked");
+    await refusedCheck(page, /app\.no_self_publish\)\. Sam Idowu or Victoria Hale could/);
+    await as(page, "Victoria Hale");
+    // Her chief of staff has it waiting for her.
+    await channel(page, "chan_wren");
+    await page.locator("#messages .about", { hasText: "Starter kits" }).getByRole("button", { name: "Publish" }).click();
+    await decide(page, "You can do this");
+    await page.locator('#dock [data-app="app_kits"]').waitFor();
+    // A small kit is approved by a rule. The big one comes to Victoria.
+    const ask = page.locator("#messages .about", { hasText: "Jonas Weil" });
+    await ask.getByRole("button", { name: "Approve" }).waitFor();
+    await shot("asked");
+    await ask.getByRole("button", { name: "Approve" }).click();
+    await page.locator("#check").getByText("Up to $1,500 would go through by itself").waitFor();
+    await shot("checks");
+    await decide(page);
+    const kits = win(page, "Starter kits"), card = kits.locator(".card", { hasText: "Jonas Weil" }), small = kits.locator(".card", { hasText: "Priya Raman" });
+    if (!(await kits.count())) await app(page, "app_kits");
+    await card.getByRole("button", { name: "Raise a purchase order" }).waitFor();
+    await small.getByText("approved by a rule").waitFor();
+    await small.locator(".origin.rule").click();
+    await page.locator("#origin").getByText("Approved by rule: Priya Raman, at Pip's request").waitFor();
+    await shot("live");
+    await page.keyboard.press("Escape");
+    await card.getByRole("button", { name: "Raise a purchase order" }).click();
+    const orders = win(page, "Purchase orders");
+    assert.deepEqual([await orders.getByLabel("Vendor").inputValue(), await orders.getByLabel("Amount").inputValue()], ["Copperline IT", "12400.00"]);
+    await orders.getByRole("button", { name: "Request order" }).click();
+    await orders.locator("li", { hasText: "Copperline IT" }).waitFor();
+    await page.waitForFunction(() => desk.P.commands.has("cmd_storyb04"));
+    await page.waitForTimeout(1500);
+    // A reload brings everything back from the log, and the story doesn't repeat itself.
+    const count = await page.evaluate(() => desk.P.messages.length), t = Date.now();
+    await page.reload();
+    await up(page);
+    const back = Date.now() - t;
+    await page.waitForTimeout(4000);
+    assert.equal(await page.evaluate(() => desk.P.messages.length), count);
+    await page.locator('#dock [data-app="app_kits"]').waitFor();
+    await intact(page);
+    const [n, list] = await page.evaluate(async () => { const t = performance.now(); for (let i = 0; i < 10; i++) await desk.P.client.query(desk.P.who.person_victoria, "desk/us", "desk.records"); return [desk.P.records.length, Math.round((performance.now() - t) / 10)]; });
+    return `${n} records listed in ${list} ms; opened in ${ms} ms, reload ${back} ms`;
+  },
+
+  async rules() {
+    const { page, shot } = await open("rules");
+    await pause(page);
+    await app(page, "app_crm");
+    const deals = win(page, "Deals");
+    await deals.locator(".card").nth(6).waitFor();
+    await shot("deals");
+    await as(page, "Tomas Varga");
+    const own = deals.locator(".card", { hasText: "Northgate Rail" });
+    await own.getByRole("button", { name: "Sign off" }).click();
+    await refusedCheck(page, /record\.no_self_approval\)\. Victoria Hale could/);
+    await as(page, "Ada Okafor");
+    await deals.getByText("Ada Okafor can't see any deal records here").waitFor();
+    await deals.getByRole("button", { name: "New deal" }).click();
+    for (const [l, v] of [["Company", "Mine"], ["Contact", "Me"], ["Value", "5"], ["Expected close", "2027-02-01"]]) await deals.getByLabel(l).fill(v);
+    await deals.getByRole("button", { name: "Add deal" }).click();
+    await refused(deals, /Only Sales adds deals \(crm\.sales_only\)/);
+
+    // Orders: ask, fail to approve your own, then have someone else approve it.
+    await app(page, "orders");
+    const orders = win(page, "Purchase orders");
+    for (const [l, v] of [["Vendor", "Hetzner"], ["What it's for", "Build machines"], ["Amount", "4,800.00"]]) await orders.getByLabel(l).fill(v);
+    await orders.getByRole("button", { name: "Request order" }).click();
+    const row = orders.locator("li", { hasText: "Hetzner" });
+    await row.getByRole("button", { name: "Approve" }).click();
+    await refusedCheck(page, "Grace Lindqvist, Ravi Menon or Victoria Hale could");
+    await as(page, "Mei Tanaka");
+    await row.waitFor();
+    await as(page, "Grace Lindqvist");
+    // From abroad, no. Back in the office, yes.
+    const where = async (name) => { await page.click("#me"); await page.locator("#people").getByRole("button", { name }).click(); await page.keyboard.press("Escape"); };
+    await where("Travelling abroad");
+    await row.getByRole("button", { name: "Approve" }).click();
+    await refusedCheck(page, /place\.sign_off/);
+    await where("In the office");
+    await row.getByRole("button", { name: "Approve" }).click();
+    await decide(page, "You can do this");
+    await row.getByText("approved by Grace Lindqvist").waitFor();
+    await as(page, "Mei Tanaka");
+    await orders.getByText("9100 Open commitments").waitFor();
+    await shot("orders");
+
+    // End someone's access in the people app, and it's gone from every app.
+    await as(page, "Sam Idowu");
+    await app(page, "app_hr");
+    const people = win(page, "People");
+    await shot("people");
+    await people.locator(".badge", { hasText: "Grace Lindqvist" }).getByRole("button", { name: "End access" }).click();
+    await people.locator(".badge.gone", { hasText: "Grace Lindqvist" }).waitFor();
+    await as(page, "Grace Lindqvist");
+    await page.waitForTimeout(5000); // if another node owns the chat, it hears within 5 seconds (section 5.1)
+    await page.locator("#messages").getByText("Grace Lindqvist's access has ended").waitFor();
+    assert.equal(await page.evaluate(() => desk.P.client.command(desk.P.who.person_grace, "desk/us", "desk.open_dm", { person: "person_ada" }).then((r) => r.code)), "unauthenticated");
+    await as(page, "Nadia Haddad");
+    await people.getByRole("tab", { name: "Time away" }).click();
+    await people.locator(".lane").nth(3).waitFor();
+    await shot("away");
+    await intact(page);
+  },
+
+  async engine() {
+    const { page, shot } = await open("engine");
+    await pause(page);
+    await app(page, "engine");
+    const engine = win(page, "Engine room");
+    await engine.getByText("Tables match").first().waitFor();
+    await shot("engine");
+    const was = await page.evaluate(() => desk.P.nodes.find((n) => n.cell("desk/us")?.fresh).id);
+    await page.locator(`#${was}`).getByRole("button", { name: "Cut power" }).click();
+    await app(page, "shop");
+    const shop = win(page, "App store");
+    const t = Date.now();
+    await shop.locator(".tile", { hasText: "Room booking" }).getByRole("button", { name: "Publish" }).click();
+    await decide(page, "You can do this");
+    await refused(shop, "Not saved yet");
+    await shot("outage");
+    await page.locator('#dock [data-app="app_rooms"]').waitFor();
+    const outage = Date.now() - t;
+    await page.locator(`#${was}`).getByRole("button", { name: "Start" }).click();
+    await engine.getByText("Tables match").first().waitFor();
+    await engine.getByLabel("Lose the reply").check();
+    await app(page, "app_rooms");
+    const rooms = win(page, "Room booking");
+    await rooms.getByRole("button", { name: "New booking" }).click();
+    await rooms.getByLabel("What for").fill("Board dinner");
+    await rooms.locator("#app_rooms-room").selectOption("Harbor, 52nd");
+    await rooms.locator("#app_rooms-on").fill(await page.evaluate(() => { const d = new Date(Date.now() + 9e8); return d.toLocaleDateString("en-CA"); }));
+    await rooms.locator("#app_rooms-time").selectOption("Midday");
+    await rooms.getByRole("button", { name: "Add booking" }).click();
+    await rooms.locator(".lane", { hasText: "Board dinner" }).waitFor();
+    assert.equal(await rooms.locator(".lane").count(), 1);
+    // Stop an agent.
+    await app(page, "pulse");
+    const pulse = win(page, "Resources");
+    await pulse.locator("tr", { hasText: "probe-21" }).getByRole("button", { name: "Stop" }).click();
+    await pulse.locator("tr.gone", { hasText: "probe-21" }).waitFor();
+    await shot("numbers");
+    await intact(page);
+    return `takeover ${outage} ms`;
+  },
+
+  async chat() {
+    const { page, shot } = await open("chat");
+    await pause(page);
+    await page.click("#widen");
+    await shot("wide");
+    await channel(page, "chan_wren");
+    await page.fill("#say", "What needs me?");
+    await page.keyboard.press("Enter");
+    await page.locator("#messages .about", { hasText: "Northgate Rail" }).waitFor();
+    await page.fill("#say", "Who's near their budget?");
+    await page.keyboard.press("Enter");
+    await page.getByText(/Search rebuild, tokens: 94%/).waitFor();
+    await page.fill("#say", "Make a deck about hiring in Lisbon");
+    await page.keyboard.press("Enter");
+    await win(page, "Artifacts").getByRole("heading", { name: "Hiring in Lisbon" }).first().waitFor();
+    // Nobody else can see that channel, or what's in it.
+    await as(page, "Lena Brandt");
+    await page.waitForFunction(() => desk.P.channels.length && desk.P.artifacts.length);
+    const mine = await page.evaluate(() => [desk.P.channels.map((c) => c.id), desk.P.artifacts.map((a) => a.id), desk.P.messages.filter((m) => m.channel === "chan_wren").length]);
+    assert.deepEqual(mine, [["chan_dmlenatomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"], ["art_agents"], 0]);
+    // Start a conversation, and answer it as the other person.
+    if (await page.locator("#channels").isHidden()) await page.click("#pick-channel");
+    await page.locator("#channels select").selectOption("person_mei");
+    await page.locator("#chat-title", { hasText: "Mei Tanaka" }).waitFor();
+    await page.fill("#say", "Is Pell & Harrow in the forecast?");
+    await page.keyboard.press("Enter");
+    await as(page, "Mei Tanaka");
+    await channel(page, "chan_dmlenamei");
+    const said = page.locator("#messages > li", { hasText: "in the forecast" });
+    await said.hover();
+    await said.getByRole("button", { name: "Reply in thread" }).click();
+    await page.fill("#answer", "Not until it's signed.");
+    await page.keyboard.press("Enter");
+    await page.locator("#replies").getByText("Not until it's signed.").waitFor();
+    await page.locator("#messages").getByText("1 reply").waitFor();
+    await shot("thread");
+    // Lena's small spend is approved by a rule, and she can't see why anyone else's was.
+    await intact(page);
+  },
+
+  async policy() {
+    const { page, shot } = await open("policy");
+    await pause(page);
+    await app(page, "rules");
+    const map = win(page, "Policy");
+    await map.locator(".gnode.rule").nth(5).waitFor();
+    assert.ok(await page.evaluate(() => document.querySelectorAll(".wires path").length > 8));
+    await shot("map");
+    await map.locator('[data-key="rule-record.no_self_approval"]').click();
+    await map.getByText("The rule itself, in Cedar").click();
+    await map.getByText("resource.owner == principal").first().waitFor();
+    await shot("rule");
+    await map.locator('[data-key="rule-record.no_self_approval"]').click();
+    assert.ok(await map.locator(".gnode.rule").count() > 45);
+    await shot("all");
+    await map.getByRole("tab", { name: "Limits" }).click();
+    await map.getByText("Changes per second").waitFor();
+    await shot("limits");
+
+    // Budgets: finance can't set its own, and an agent stops when its project runs out.
+    await as(page, "Mei Tanaka");
+    await app(page, "pulse");
+    const res = win(page, "Resources"), row = (name) => res.locator(".budgets li", { hasText: name });
+    await row("Search rebuild").getByText("94%").waitFor();
+    await shot("budgets");
+    const set = async (name, n) => { await row(name).getByRole("button", { name: "Set budget" }).click(); await row(name).locator("input").fill(n); await row(name).getByRole("button", { name: "Save" }).click(); };
+    await set("Finance general", "900");
+    await refused(res, /budget\.not_your_own/);
+    await set("Starter kits", "11");
+    await row("Starter kits").getByText("100%").waitFor();
+    await page.evaluate(() => { desk.story.paused = false; });
+    await page.waitForFunction(() => desk.P.messages.some((m) => /used up its tokens \(budget\.tokens\)/.test(m.text)), null, { timeout: 60_000 });
+    await set("Starter kits", "60");
+    await page.waitForFunction(() => desk.P.apps.some((a) => a.id === "app_kits"), null, { timeout: 60_000 });
+    for (const t of ["Dollars", "Memory", "Compute", "Storage"]) { await res.getByRole("tab", { name: t }).click(); await res.getByText("used of").waitFor(); }
+    await res.getByRole("button", { name: "By team" }).click();
+    await row("Engineering").locator(".name").click();
+    await shot("team");
+    await intact(page);
+  },
+
+  async artifacts() {
+    const { page, shot } = await open("artifacts");
+    await pause(page);
+    await app(page, "artifacts");
+    const w = win(page, "Artifacts"), pick = (id) => w.locator(`aside [data-key="${id}"]`).click();
+    await pick("art_onboarding");
+    // Accept what an agent suggested, then change something by hand.
+    await w.locator(".proposal").first().getByRole("button", { name: "Accept" }).click();
+    await w.locator(".block > .text").getByText("The paperwork is done before they arrive").waitFor();
+    await page.waitForFunction(() => document.querySelectorAll(".paper .proposal").length === 1);
+    await w.locator(".proposal").first().getByRole("button", { name: "Turn down" }).click();
+    await w.locator(".proposal").waitFor({ state: "detached" });
+    await w.getByText("Three people join us on").click();
+    await w.locator("textarea").fill("Three people join us on **11 January**, <b>all</b> in Lisbon.");
+    await w.getByRole("button", { name: "Save" }).click();
+    await w.getByText("<b>all</b> in Lisbon").waitFor(); // text stays text
+    await w.getByRole("button", { name: "Suggest a summary" }).click();
+    await w.locator(".proposal", { hasText: "In short:" }).waitFor();
+    await shot("doc");
+    await w.locator(".block .origin").nth(1).click();
+    await page.locator("#origin li").nth(1).waitFor();
+    await shot("history");
+    await page.keyboard.press("Escape");
+    await w.getByRole("button", { name: "Turn it into slides" }).click();
+    await w.getByRole("heading", { name: "Welcoming January's new starters, in slides" }).waitFor();
+    await shot("slides");
+    await pick("art_hiring");
+    await w.locator(".proposal").getByRole("button", { name: "Accept" }).click();
+    await w.locator('[data-key="C6"]', { hasText: "523,000" }).waitFor();
+    await w.locator('[data-key="C2"]').click();
+    await w.locator('[data-key="cell"]').fill("155000");
+    await page.keyboard.press("Enter");
+    await w.locator('[data-key="C6"]', { hasText: "533,000" }).waitFor();
+    await shot("sheet");
+    await pick("art_agents");
+    await w.locator(".widget .huge").first().waitFor();
+    await shot("dashboard");
+    await intact(page);
+  },
+
+  /** A first visit: every step of the walkthrough, on a big screen and a small one. */
+  async tour() {
+    for (const size of [{ width: 1440, height: 900 }, { width: 375, height: 760 }]) {
+      const { page, shot } = await open(`tour${size.width}`, size, true);
+      const card = page.locator("#tour"), title = (t) => card.getByRole("heading", { name: t }).waitFor(), next = () => card.locator('[data-key="next"]').click();
+      const fits = async () => assert.deepEqual(await page.evaluate(() => {
+        const c = document.querySelector("#tour").getBoundingClientRect(), r = document.querySelector("#ring").getBoundingClientRect();
+        return [c.left >= 0 && c.top >= 0 && c.right <= innerWidth && c.bottom <= innerHeight, r.width > 100 && r.height > 100, document.documentElement.scrollWidth <= innerWidth];
+      }), [true, true, true]);
+      await title("Welcome to IntentOS");
+      assert.equal(await page.evaluate(() => desk.story.begun), false);
+      await shot("0");
+      await next();
+      await title("It starts with a request");
+      await page.locator("#replies").getByText("I've split it into three tasks").waitFor();
+      await page.waitForTimeout(300);
+      assert.ok(await page.evaluate(() => { const m = document.querySelector("#replies"); return m.scrollHeight - m.scrollTop - m.clientHeight < 60; }));
+      await fits(); await shot("1");
+      await next();
+      await title("An agent writes the app");
+      await win(page, "Starter kits").waitFor();
+      await page.waitForTimeout(300);
+      await fits(); await shot("2");
+      await card.getByRole("button", { name: "See what the agent wrote" }).click();
+      await page.locator("#sheet").getByText("What it didn't have to write").waitFor();
+      await page.keyboard.press("Escape");
+      await next();
+      await title("Everyone has an identity");
+      await win(page, "People").getByText("forge-07").first().waitFor();
+      await page.waitForTimeout(300);
+      await fits(); await shot("3");
+      await next();
+      await title("Policy decides, not the app");
+      await win(page, "Deals").waitFor();
+      await shot("4a");
+      await card.getByRole("button", { name: "Try it as Lena" }).click();
+      await card.getByText(/Refused\. Nobody approves their own record \(record\.no_self_approval\)/).waitFor();
+      assert.equal(await page.evaluate(() => desk.P.person), "person_lena");
+      await win(page, "Deals").locator(".card", { hasText: "Pell & Harrow" }).waitFor();
+      await page.waitForTimeout(500);
+      assert.ok(await page.evaluate(() => { const r = [...document.querySelectorAll(".card h4")].find((h) => h.textContent.trim() === "Pell & Harrow").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }));
+      await fits(); await shot("4b");
+      await card.getByRole("button", { name: "See every rule that was checked" }).click();
+      await page.locator("#check .stop").waitFor();
+      await shot("4c");
+      await page.keyboard.press("Escape");
+      await next();
+      await title("Everything has a budget");
+      assert.equal(await page.evaluate(() => desk.P.person), "person_victoria");
+      await page.waitForTimeout(300);
+      await win(page, "Resources").getByText("Search rebuild").waitFor();
+      await fits(); await shot("5");
+      await next();
+      await title("One record of everything");
+      await win(page, "Artifacts").locator(".proposal").first().waitFor();
+      await page.waitForTimeout(300);
+      await fits(); await shot("5b");
+      await next();
+      await title("You decide what goes live");
+      await shot("6a");
+      await card.getByRole("button", { name: "Publish Starter kits" }).click();
+      await card.getByText("Starter kits is live for the whole company").waitFor();
+      await page.waitForTimeout(300);
+      await fits(); await shot("6b");
+      await next();
+      await win(page, "Welcome to the 52nd floor").waitFor();
+      await shot("end");
+      assert.equal(await page.locator('#dock [data-app="app_kits"]').count(), 1);
+      // It doesn't come back by itself, but it can be asked for, and then it can be skipped.
+      await page.reload();
+      await up(page);
+      assert.equal(await card.isVisible(), false);
+      await page.click("#tour-again");
+      await title("Welcome to IntentOS");
+      await next(); await next();
+      await win(page, "Starter kits").waitFor();
+      await page.keyboard.press("Escape");
+      assert.equal(await card.isVisible(), false);
+      await intact(page);
+      await page.context().close();
+    }
+    // Skipping at once leaves the desk as it was before there was a tour.
+    const { page } = await open("skip", undefined, true);
+    await page.getByRole("button", { name: "Look around on my own" }).click();
+    await win(page, "Welcome to the 52nd floor").waitFor();
+    await page.waitForFunction(() => desk.story.begun);
+  },
+
+  async phone() {
+    const { page, shot } = await open("phone", { width: 375, height: 760 });
+    await pause(page);
+    await shot("welcome");
+    for (const id of ["app_crm", "pulse", "shop", "app_hr", "rules", "artifacts"]) {
+      await app(page, id);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 375));
+      await shot(id);
+    }
+    await page.click("#chat-toggle");
+    await page.locator("#say").waitFor();
+    await shot("chat");
+    await channel(page, "chan_wren");
+    await page.getByText("I look after what needs you").waitFor();
+    await shot("wren");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 375));
+  },
+
+  async themes() {
+    const { page, shot } = await open("themes");
+    await pause(page);
+    for (const t of ["After hours", "First light"]) {
+      await page.getByRole("button", { name: t }).click();
+      await app(page, "pulse");
+      if (!(await win(page, "Resources").count())) await app(page, "pulse");
+      await shot(t.replace(" ", ""));
+      await page.click("#show-view");
+      await shot(`${t.replace(" ", "")}-view`);
+      await page.click("#show-view");
+    }
+    await win(page, "Resources").getByRole("button", { name: "Close" }).click();
+    await app(page, "app_crm");
+    await win(page, "Deals").getByRole("button", { name: "Look inside" }).click();
+    await shot("inside");
+  },
+};
+
+const wanted = Object.entries(runs).filter(([n]) => !only.length || only.includes(n));
+// Two at a time: each page runs two whole kernels.
+await Promise.all([0, 1].map(async (lane) => {
+  for (const [name, run] of wanted.filter((_, i) => i % 2 === lane)) {
+    try {
+      const note = await run();
+      console.log(`ok    ${name}${note ? `: ${note}` : ""}`);
+    } catch (e) {
+      process.exitCode = 1;
+      for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) if (shots) await p.screenshot({ path: `${shots}/fail-${name}-${i}.png` }).catch(() => {});
+      console.log(`FAIL  ${name}: ${e.message.slice(0, 900)}\n${e.stack.split("\n").filter((l) => l.includes("page.mjs")).join("\n")}`);
+    }
+  }
+}));
+await browser.close();
