@@ -99,6 +99,20 @@ when { resource.amount <= principal.approval_limit && principal.approval_limit >
 forbid (principal is Person, action == Action::"approve_record", resource is Record)
 when { resource.owner == principal };
 
+// Cases that an engine works out. Anyone may try something. The engine says what's still wrong, and these rules read that.
+
+@id("work.run") @kind("permission") @about("You work on your own cases and your cost center's; the chief executive works on any")
+permit (principal is Person, action == Action::"work_record", resource is Record)
+when { resource.owner == principal || resource.cost_center == principal.cost_center || principal in Team::"exec" };
+
+@id("work.checked") @kind("spend") @about("Nothing is signed off while its own check still finds a problem")
+forbid (principal, action in [Action::"approve_record", Action::"auto_approve"], resource is Record)
+when { resource has findings && resource.findings > 0 };
+
+@id("work.second_look") @kind("permission") @about("Whoever made the last change to a case can't be the one who signs it off")
+forbid (principal is Person, action == Action::"approve_record", resource is Record)
+when { resource has worked_by && resource.worked_by == principal };
+
 // Approval by rule. With no permit here for a kind of record, a person always decides.
 
 @id("auto.small") @kind("spend") @about("Spending of $1,500 or less can be approved without a person")
@@ -197,7 +211,7 @@ when { resource.reporter == principal.owner };
 // Agents. The person an agent acts for has to be allowed too, and so does its delegation (section 5.6).
 
 @id("agent.work") @kind("agent") @about("An agent works on its person's records")
-permit (principal is Agent, action in [Action::"view_record", Action::"create_record", Action::"move_record", Action::"auto_approve"], resource is Record)
+permit (principal is Agent, action in [Action::"view_record", Action::"create_record", Action::"move_record", Action::"work_record", Action::"auto_approve"], resource is Record)
 when { resource.owner == principal.owner };
 
 @id("agent.assists") @kind("agent") @about("Your own assistant sees what you see")

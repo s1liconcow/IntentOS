@@ -1,18 +1,33 @@
-// Windows. New ones tile; drag one and it floats. On a phone each fills the screen.
+// Windows, in rooms. Each room has its own, and going to another leaves them where they are. New ones tile; drag one and it floats. On a phone each fills the screen.
 import { $, el, icon } from "./ui.js";
 
 const GAP = 18, MIN = 340;
 export const windows = new Map();
 let top = 10, onWindows = () => {};
 export const whenWindowsChange = (f) => { onWindows = f; };
+/** Which floor the person is on. */
+export const room = { at: "exec" };
+let onEnter = () => {};
+export const whenEntering = (f) => { onEnter = f; };
+export const here = () => [...windows.values()].filter((w) => w.space === room.at);
+export const shown = (id) => { const w = windows.get(id); return w && !w.min && w.space === room.at ? w : null; };
+export function enter(space) {
+  if (space === room.at) return;
+  room.at = space;
+  layout();
+  for (const w of here()) if (!w.min) w.update?.();
+  onEnter(space);
+}
 const small = () => innerWidth < 820;
 const floor = () => $("floor").getBoundingClientRect();
 
-/** Opens a window, or brings it to the front. `make(win)` returns { body, update }. */
-export function openWindow(id, { title, glyph, accent, wide }, make) {
+/** Opens a window, or brings it to the front. `make(win)` returns { body, update }. One with a `space` of its own
+ *  takes the person there, and any other comes to them. */
+export function openWindow(id, { title, glyph, accent, wide, space }, make) {
   let w = windows.get(id);
+  if (space) enter(space);
   if (!w) {
-    w = { id, title, glyph, accent, wide, z: 0, used: 0, min: false, floating: null, big: false };
+    w = { id, title, glyph, accent, wide, z: 0, used: 0, min: false, floating: null, big: false, space: room.at };
     const act = (name, sign, run) => el("button", { type: "button", className: "wbtn", title: name, aria: { label: `${name} ${title}` }, onclick: run }, sign);
     w.heading = el("h2", {}, title);
     w.tools = el("div", { className: "tools" });
@@ -29,6 +44,7 @@ export function openWindow(id, { title, glyph, accent, wide }, make) {
     $("floor").append(w.node);
   }
   w.min = false;
+  w.space = room.at;
   focusWindow(id);
   layout();
   w.update?.();
@@ -51,9 +67,9 @@ export function minimize(id) {
   layout();
 }
 export function showView() {
-  const any = [...windows.values()].some((w) => !w.min);
-  if (any) for (const w of windows.values()) { w.back = !w.min; w.min = true; }
-  else for (const w of windows.values()) w.min = !w.back;
+  const any = here().some((w) => !w.min);
+  if (any) for (const w of here()) { w.back = !w.min; w.min = true; }
+  else for (const w of here()) w.min = !w.back;
   layout();
 }
 export function focusWindow(id) {
@@ -67,7 +83,7 @@ export function focusWindow(id) {
 
 /** Tiles every window that isn't floating: the newest keeps the big half, and only three fit at once. */
 export function layout() {
-  const f = floor(), all = [...windows.values()], phone = small();
+  const f = floor(), all = here(), phone = small();
   const tiles = all.filter((w) => !w.min && !w.floating && !w.big).sort((a, b) => b.used - a.used);
   const most = phone ? 1 : f.width < 900 ? 2 : 3;
   for (const w of tiles.splice(most)) w.min = true;
@@ -94,10 +110,11 @@ export function layout() {
       }
     }
   }
-  for (const w of all) {
-    w.node.classList.toggle("hidden", w.min);
+  for (const w of windows.values()) {
+    const away = w.min || w.space !== room.at;
+    w.node.classList.toggle("hidden", away);
     w.node.classList.toggle("floating", !!w.floating && !w.big && !phone);
-    w.node.inert = w.min;
+    w.node.inert = away;
   }
   onWindows();
 }
@@ -144,12 +161,12 @@ function drag(w, bar) {
 }
 /** Puts everything away except one window. */
 export function solo(id) {
-  for (const w of windows.values()) { w.min = w.id !== id; if (!w.min) { w.floating = null; w.big = false; } }
+  for (const w of here()) { w.min = w.id !== id; if (!w.min) { w.floating = null; w.big = false; } }
   layout();
 }
 /** Puts every floating window back in the grid. */
 export function tidy() {
-  for (const w of windows.values()) { w.floating = null; w.big = false; }
+  for (const w of here()) { w.floating = null; w.big = false; }
   layout();
 }
 // The floor also changes size when the chat drawer opens.

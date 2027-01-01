@@ -12,13 +12,13 @@ import { decompress } from "./vendor/fzstd.mjs";
 export const BOOKS = "books/us", ORG = "org", DESK = "desk/us", TICKETS = "legacy/tickets";
 export const CELLS = [ORG, BOOKS, DESK, TICKETS];
 // A database holds the rules and the identities it was set up with, so new ones need a new database.
-const NAME = "intentos-desk-3", OLD = ["intentos-desk", "intentos-desk-keys", "intentos-desk-2", "intentos-desk-2-keys"];
+const NAME = "intentos-desk-4", OLD = ["intentos-desk", "intentos-desk-keys", "intentos-desk-2", "intentos-desk-2-keys", "intentos-desk-3", "intentos-desk-3-keys"];
 
 export const P = {
   person: "person_victoria",
   ready: false, boot: { total: 0, got: 0, text: "Starting" }, failed: null,
   nodes: [], store: null, objects: null, client: null, who: null,
-  apps: [], records: [], messages: [], orders: [], ledger: null, principals: [], projects: [], channels: [], artifacts: [], rules: [], tickets: [], disk: null,
+  apps: [], records: [], cases: [], messages: [], orders: [], ledger: null, principals: [], projects: [], channels: [], artifacts: [], rules: [], tickets: [], disk: null,
   moving: { total: 0, got: 0, failed: null }, volume: { objects: 0, bytes: 0 },
   away: new Set(), hits: {},
   slots: new Map(), commands: new Set(), objectsCount: 0, bytes: 0, problems: [],
@@ -100,7 +100,7 @@ export async function start() {
   P.who = await sessions(keys);
   logChanged();
   const [wasm, noded, books, deskApp, ...text] = await Promise.all([
-    load("./vendor/unkernel/unkernel.wasm", 13_400_000), load("./noded.bin", 8_400_000, true), load("./books.bin", 390_000, true), load("./desk.bin", 240_000, true),
+    load("./vendor/unkernel/unkernel.wasm", 13_400_000), load("./noded.bin", 8_400_000, true), load("./books.bin", 390_000, true), load("./desk.bin", 580_000, true),
     ...["app.toml", "schema.sql", "desk.toml", "desk.sql", "tickets.toml", "tickets.sql"].map((f) => load(`./${f}`, 3_000)),
   ]);
   P.boot.text = "Compiling the kernel";
@@ -169,12 +169,12 @@ export function health() {
 const READS = {
   [ORG]: { principals: "org.people", rules: "org.policies" },
   [BOOKS]: { orders: "books.orders", ledger: "books.ledger" },
-  [DESK]: { apps: "desk.apps", records: "desk.records", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
+  [DESK]: { apps: "desk.apps", records: "desk.records", cases: "desk.cases", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
   [TICKETS]: { tickets: "tickets.items", disk: "tickets.disk" },
 };
 /** The lists an event can change, so that a message doesn't cause six queries. */
 const TOUCHES = [[/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
-  [/^desk\.channel/, ["channels"]], [/^desk\.record_(created|moved)/, ["records"]], [/^desk\.record/, ["records", "projects"]], [/^org\.policy/, ["rules"]], [/^org\./, ["principals"]], [/^books\./, ["orders", "ledger"]], [/^legacy\./, ["tickets", "disk"]]];
+  [/^desk\.channel/, ["channels"]], [/^desk\.work/, ["cases", "records"]], [/^desk\.record_(created|moved)/, ["records", "cases"]], [/^desk\.record/, ["records", "cases", "projects"]], [/^org\.policy/, ["rules"]], [/^org\./, ["principals"]], [/^books\./, ["orders", "ledger"]], [/^legacy\./, ["tickets", "disk"]]];
 const stale = Object.fromEntries(CELLS.map((c) => [c, new Set()]));
 const READ = {
   apps: (a) => a.map(readApp), records: (a) => a.map((x) => ({ ...x, fields: JSON.parse(x.fields) })), channels: (a) => a.map((c) => ({ ...c, members: JSON.parse(c.members) })),
@@ -216,7 +216,7 @@ export const kindOf = (record) => appOf(record.app)?.live?.kinds.find((k) => k.i
 export const ended = (id) => P.principals.some((p) => p.id === id && p.state === "ended");
 export function actAs(person) {
   P.person = person;
-  P.records = P.orders = P.channels = P.messages = P.projects = P.artifacts = P.tickets = [];
+  P.records = P.cases = P.orders = P.channels = P.messages = P.projects = P.artifacts = P.tickets = [];
   P.ledger = null;
   P.receipts.clear();
   refresh();
@@ -317,6 +317,7 @@ const SAID = {
   "books.po_approved": (p, e) => `${by(e)} approved a purchase order`,
   "desk.app_drafted": (p, e) => `${by(e)} drafted ${p.name}, version ${p.version}`, "desk.app_published": (p, e) => `${by(e)} published ${p.name}`,
   "desk.record_created": (p, e) => `${by(e)} added ${nameOf(p.title)}`, "desk.record_moved": (p, e) => `${by(e)} moved ${nameOf(p.title)} to ${p.to}`,
+  "desk.work_run": (p, e) => (e.actor === "service_setup" ? `First worked out: ${p.said}` : `${by(e)}: ${p.note} ${p.said}`).replace(/\b(person|agent)_\w+/g, nameOf),
   "desk.record_approved": (p, e) => `${by(e)} moved ${nameOf(p.title)} to ${p.to}`, "desk.record_auto_approved": (p, e) => `Approved by rule: ${nameOf(p.title)}, at ${by(e)}'s request`,
   "desk.message_posted": (_, e) => `${by(e)} wrote a message`, "desk.channel_opened": (p, e) => (e.actor === "service_setup" ? "Channel set up" : `${by(e)} started a conversation`),
   "desk.resource_used": (p, e) => `${by(e)} used ${amount(p.resource, p.amount)}`, "desk.cap_set": (p, e) => `${by(e)} set a budget to ${amount(p.resource, p.amount)}`,

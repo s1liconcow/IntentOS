@@ -20,6 +20,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "stack-engines",
  "wit-bindgen",
 ]
 
@@ -169,6 +170,14 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "stack-engines"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

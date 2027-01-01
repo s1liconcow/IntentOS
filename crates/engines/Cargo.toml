@@ -1,0 +1,9 @@
+[package]
+name = "stack-engines"
+version = "0.1.0"
+edition = "2024"
+
+# Built into the `desk` component, which is a workspace of its own, so nothing here is inherited.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

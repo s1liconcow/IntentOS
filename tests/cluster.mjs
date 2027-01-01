@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { Client, newId, newSession, sign } from "../web/client.js";
 import { MemoryObjects, ObjectStore } from "../web/store.js";
 import { KITS } from "../web/manifests.js";
+import { CASES } from "../web/cases.js";
+import { nextMove } from "../web/crew.js";
 import { serveS3 } from "../web/s3-http.js";
 import { ACCOUNTS, AGENTS, PEOPLE, desk } from "../web/seed.js";
 import { checkChain, readSlot } from "../web/slot.js";
@@ -38,7 +40,7 @@ function letGo(dir) {
   }
 }
 
-const TICKETS = "legacy/tickets";
+const TICKETS = "legacy/tickets", ENGINES = Object.keys(CASES);
 async function cluster(name) {
   const legacy = name.startsWith("legacy");
   const dir = mkdtempSync(`${tmpdir()}/${name}-`);
@@ -356,6 +358,69 @@ const scenarios = {
     return `a list of ${(await rows("victoria", "desk.records")).length} records takes ${Math.round((Date.now() - t) / 10)} ms (debug build)`;
   },
 
+  /** Each department's agent clears its case with the same method the page uses. Then someone else signs it off. */
+  async cases(c) {
+    const run = (p, name, body) => c.client.command(c.who[p], "desk/us", name, body);
+    const rows = async (p, name) => (await c.client.query(c.who[p], "desk/us", name)).answer;
+    await until("every case to be worked out", async () => (await rows("victoria", "desk.cases"))?.length === ENGINES.length);
+    const of = async (p, engine) => (await rows(p, "desk.cases")).find((w) => w.engine === engine);
+    const work = (p, w, input, note = "Trying something", base = w.version) => run(p, "desk.work", { record: w.id, base, input: JSON.stringify(input), note });
+    const stage = { hunt: "Merged", release: "Live", planner: "Invited", pay: "Agreed", copy: "Cleared", mix: "Funded", matching: "Closed", cash: "Agreed", quote: "Sent" };
+    const plan = [["hunt", "tracer09", "ada", "grace"], ["release", "tracer09", "ada", "grace"], ["planner", "planner15", "nadia", "victoria"], ["pay", "planner15", "nadia", "victoria"], ["copy", "quill22", "theo", "imogen"],
+      ["mix", "quill22", "theo", "imogen"], ["matching", "ledger04", "mei", "victoria"], ["cash", "ledger04", "mei", "victoria"], ["quote", "broker18", "lena", "tomas"]];
+    const took = [];
+    for (const [engine, agent, owner, boss] of plan) {
+      let w = await of(owner, engine), memo = {};
+      const sign = (p) => run(p, "desk.approve", { record: w.id, stage: stage[engine] });
+      assert.ok(w.findings > 0 && w.may["desk.work"].allow);
+      assert.deepEqual((await sign(boss)).detail.because, ["work.checked"]); // the check still finds something
+      for (let n = 0; w.findings; n++) {
+        const m = nextMove(engine, JSON.parse(w.input), JSON.parse(w.output), memo, { repaired: true }), t = performance.now();
+        assert.ok(m.input && n < 20, `${engine}: ${m.stop}`);
+        const r = await work(agent, w, m.input, m.note);
+        assert.ok(r.ok, `${engine}: ${r.message}`);
+        took.push(performance.now() - t);
+        await sleep(180); // under its own limit
+        w = await of(owner, engine);
+      }
+      assert.equal(w.steps[0].actor, `agent_${agent}`);
+      assert.deepEqual((await sign(owner)).detail.because.sort(), ["record.no_self_approval", "work.second_look"]);
+      assert.equal((await sign(agent)).code, "denied");
+      if (engine === "mix") {
+        const left = async () => { const m = (await rows("imogen", "desk.projects")).find((p) => p.id === "proj_campaigns").meters.dollars; return m.cap - m.used; }, was = await left();
+        assert.ok((await sign(boss)).ok);
+        assert.equal(was - await left(), 6_000_000);
+      } else if (engine === "copy") {
+        // Imogen edits it herself, so she can't be the one who clears it until Theo's agent has looked again.
+        assert.ok((await work("imogen", w, { ...JSON.parse(w.input), text: "Planner gets a first schedule live in 12 days." })).ok);
+        assert.deepEqual((await sign("imogen")).detail.because, ["work.second_look"]);
+        w = await of(owner, engine);
+        assert.ok((await work(agent, w, JSON.parse(w.input), "Checked it again")).ok);
+        assert.ok((await sign("imogen")).ok);
+      } else assert.ok((await sign(boss)).ok);
+      assert.equal((await work(owner, await of(owner, engine), JSON.parse(w.input))).code, "rejected"); // it can't change now
+    }
+    // The amount is the engine's, whatever it was before.
+    const quote = await of("lena", "quote"), deal = (await rows("lena", "desk.records")).find((r) => r.id === quote.id);
+    assert.equal(deal.amount, JSON.parse(quote.output).price * 100);
+    assert.equal(JSON.parse(deal.fields).value, deal.amount);
+
+    // A new case: nothing to sign off until it's been worked on, and then only its own levers move.
+    const made = await run("ada", "desk.create", { app: "app_hunt", kind: "bug", cost_center: "platform", amount: 0, fields: JSON.stringify({ what: "Another", severity: "Minor" }) }), id = `rec_${made.id.slice(4)}`;
+    assert.match((await run("grace", "desk.approve", { record: id, stage: "Merged" })).message, /nobody has worked on this/);
+    assert.ok((await work("ada", { id }, CASES.hunt, "Starting it", 0)).ok);
+    const w = (await rows("grace", "desk.cases")).find((x) => x.id === id);
+    assert.match((await work("ada", w, { ...CASES.hunt, tests: CASES.hunt.tests.slice(1) })).message, /part of the evidence/);
+    assert.match((await work("ada", w, CASES.hunt, "Late", 9)).message, /someone changed this/);
+    assert.ok((await work("grace", w, { ...CASES.hunt, at: 11 })).ok); // the same cost center
+    assert.equal((await work("lena", w, CASES.hunt)).code, "not_found");
+    assert.equal((await work("quill22", w, CASES.hunt)).code, "not_found");
+    assert.equal((await rows("lena", "desk.cases")).length, 1); // she sees her own, and nobody's pay
+    await c.agree();
+    took.sort((a, b) => a - b);
+    return `${took.length} moves, ${Math.round(took[took.length >> 1])} ms each at the median and ${Math.round(took.at(-1))} ms at most (debug build)`;
+  },
+
   /** Channels, threads, budgets, rates, places, approval by rule, dry runs, history and artifacts. */
   async desk(c) {
     const run = (p, name, body) => c.client.command(c.who[p], "desk/us", name, body);
@@ -395,7 +460,7 @@ const scenarios = {
     assert.equal((await use("forge07", "proj_search", 1)).code, "not_found");
     assert.equal((await use("forge07", "proj_kits", 1, "dollars")).code, "rejected");
     assert.equal((await rows("wren", "desk.projects")).length, (await rows("victoria", "desk.projects")).length); // an assistant sees what its person sees
-    assert.deepEqual((await rows("lena", "desk.projects")).map((p) => p.id), ["proj_deals", "proj_sales"]);
+    assert.deepEqual((await rows("lena", "desk.projects")).map((p) => p.id), ["proj_deals", "proj_quotes", "proj_sales"]);
     const cap = (p, project, resource, amount) => run(p, "desk.set_cap", { project, resource, amount });
     assert.equal((await cap("nadia", "proj_kits", "tokens", 1)).code, "denied");
     assert.deepEqual((await cap("mei", "proj_finance", "tokens", 1)).detail.because, ["budget.not_your_own"]);
