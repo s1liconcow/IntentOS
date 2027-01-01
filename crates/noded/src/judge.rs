@@ -26,8 +26,7 @@ impl Caller {
             policy_age: node.policy_age(),
             place: "datacenter".into(),
             recent: 0,
-            amount: 0,
-            unit: String::new(),
+            cost: 0,
         };
         match self {
             Caller::Setup => Ok((SETUP.into(), s)),
@@ -80,17 +79,19 @@ fn target<L: Logic>(
     org: &Directory, manifest: &Manifest, cell: &str, who: &str, cmd: &Command, db: &Db, guard: &Guard, logic: &mut L, s: &mut Session,
 ) -> Result<Value, Rejection> {
     let spec = manifest.commands.get(&cmd.name).ok_or_else(|| Rejection::new("invalid", "no such command"))?;
-    if let Some(m) = &spec.measure {
-        s.amount = cmd.body[&m.amount].as_i64().unwrap_or(i64::MAX / 2);
-        s.unit = cmd.body[&m.unit].as_str().unwrap_or_default().into();
-    }
     s.recent = recent(db, who);
     if let Some(c) = &spec.creates {
         let mut attrs: serde_json::Map<String, Value> = c.attrs.iter().map(|a| (a.clone(), cmd.body[a].clone())).collect();
         attrs.insert(c.by.clone(), json!({ "__entity": stack_policy::principal(org.acts_for(who).unwrap_or(who)) }));
         Ok(json!({ "type": c.r#type, "id": format!("{}_new", c.kind), "attrs": attrs }))
     } else if let Some(field) = &spec.object {
-        describe(logic, db, guard, cmd.body[field].as_str().unwrap_or_default())
+        let found = describe(logic, db, guard, cmd.body[field].as_str().unwrap_or_default())?;
+        if let Some(m) = &spec.measure {
+            // Something with no price costs more than any budget holds.
+            let price = found["attrs"][&m.prices][cmd.body[&m.unit].as_str().unwrap_or_default()].as_i64();
+            s.cost = price.zip(cmd.body[&m.amount].as_i64()).and_then(|(p, n)| p.checked_mul(n)).unwrap_or(i64::MAX);
+        }
+        Ok(found)
     } else {
         Ok(json!({ "type": "Cell", "id": cell }))
     }

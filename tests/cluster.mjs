@@ -387,7 +387,7 @@ const scenarios = {
       assert.deepEqual((await sign(owner)).detail.because.sort(), ["record.no_self_approval", "work.second_look"]);
       assert.equal((await sign(agent)).code, "denied");
       if (engine === "mix") {
-        const left = async () => { const m = (await rows("imogen", "desk.projects")).find((p) => p.id === "proj_campaigns").meters.dollars; return m.cap - m.used; }, was = await left();
+        const left = async () => { const m = (await rows("imogen", "desk.projects")).find((p) => p.id === "proj_campaigns"); return Math.round((m.cap - m.spent) / 10_000); }, was = await left();
         assert.ok((await sign(boss)).ok);
         assert.equal(was - await left(), 6_000_000);
       } else if (engine === "copy") {
@@ -450,22 +450,33 @@ const scenarios = {
     assert.equal((await run("victoria", "desk.open_dm", { person: "person_sam" })).code, "rejected");
     assert.ok((await names("victoria")).includes("chan_dmsamvictoria") && !(await names("mei")).includes("chan_dmsamvictoria"));
 
-    // Budgets: work stops at the cap, one project's budget isn't another's, and only some people can raise it.
+    // Budgets: one for each project, in dollars. Work of any kind and approvals draw on the same one, and only some people can change it.
     const use = (p, project, amount, resource = "tokens") => run(p, "desk.use", { project, resource, amount });
-    const meter = async (p, project, r) => (await rows(p, "desk.projects")).find((x) => x.id === project)?.meters[r];
-    const before = await meter("mei", "proj_kits", "tokens");
-    assert.ok((await use("forge07", "proj_kits", 1_000)).ok);
-    assert.equal((await meter("mei", "proj_kits", "tokens")).used, before.used + 1_000);
-    assert.deepEqual((await use("forge07", "proj_kits", before.cap)).detail.because, ["budget.tokens"]);
+    const project = async (p, id) => (await rows(p, "desk.projects")).find((x) => x.id === id);
+    const before = await project("mei", "proj_kits");
+    assert.equal(before.spent, Object.values(before.meters).reduce((n, m) => n + m.cost, 0));
+    for (const [kind, n, each] of [["tokens", 1_000, 3], ["memory", 7, 5], ["compute", 11, 14], ["storage", 13, 22]]) {
+      const was = await project("mei", "proj_kits");
+      assert.ok((await use("forge07", "proj_kits", n, kind)).ok);
+      const now = await project("mei", "proj_kits");
+      assert.deepEqual([now.spent - was.spent, now.meters[kind].used - was.meters[kind].used, now.meters[kind].cost - was.meters[kind].cost], [n * each, n, n * each]);
+    }
+    await sleep(1100);
     assert.equal((await use("forge07", "proj_search", 1)).code, "not_found");
-    assert.equal((await use("forge07", "proj_kits", 1, "dollars")).code, "rejected");
+    assert.deepEqual((await use("forge07", "proj_kits", 1, "approved")).detail.because, ["budget.work"]); // no price, so no budget is enough
     assert.equal((await rows("wren", "desk.projects")).length, (await rows("victoria", "desk.projects")).length); // an assistant sees what its person sees
     assert.deepEqual((await rows("lena", "desk.projects")).map((p) => p.id), ["proj_deals", "proj_quotes", "proj_sales"]);
-    const cap = (p, project, resource, amount) => run(p, "desk.set_cap", { project, resource, amount });
-    assert.equal((await cap("nadia", "proj_kits", "tokens", 1)).code, "denied");
-    assert.deepEqual((await cap("mei", "proj_finance", "tokens", 1)).detail.because, ["budget.not_your_own"]);
-    assert.ok((await cap("mei", "proj_kits", "compute", 5)).ok);
-    assert.deepEqual((await use("forge07", "proj_kits", 1, "compute")).detail.because, ["budget.compute"]);
+    const cap = (p, project, amount) => run(p, "desk.set_cap", { project, amount });
+    assert.equal((await cap("nadia", "proj_kits", 1)).code, "denied");
+    assert.deepEqual((await cap("mei", "proj_finance", 1)).detail.because, ["budget.not_your_own"]);
+    // With 30 millionths of a dollar left, ten tokens fit. After that, nothing does, whatever kind it is.
+    assert.ok((await cap("mei", "proj_kits", (await project("mei", "proj_kits")).spent + 30)).ok);
+    assert.deepEqual((await use("forge07", "proj_kits", 11)).detail.because, ["budget.work"]);
+    assert.ok((await use("forge07", "proj_kits", 10)).ok);
+    for (const kind of ["tokens", "memory", "compute", "storage"]) assert.deepEqual((await use("atlas", "proj_kits", 1, kind)).detail.because, ["budget.work"]);
+    assert.ok((await use("scribe12", "proj_people", 1)).ok); // and nobody else's project stops
+    assert.ok((await cap("mei", "proj_kits", before.cap)).ok);
+    await sleep(1100);
 
     // Too many at once: the rest of the burst is refused.
     const burst = await Promise.all(Array.from({ length: 10 }, () => use("probe21", "proj_kits", 1)));
@@ -480,19 +491,23 @@ const scenarios = {
     const auto = (p, record) => run(p, "desk.auto_approve", { record, stage: "Approved" });
     const big = await ask(1_240_000), dry = await check("ravi", "desk.approve", { record: big, stage: "Approved" });
     assert.deepEqual([dry.allow, dry.because, dry.auto.allow, dry.auto.at_most, dry.auto.owner], [true, ["record.approve"], false, 150_000, "person_ada"]);
-    assert.ok(dry.checks.find((x) => x.id === "budget.dollars" && x.forbids && !x.met));
+    assert.ok(dry.checks.find((x) => x.id === "budget.approve" && x.forbids && !x.met));
     assert.deepEqual((await auto("pip", big)).detail.because, ["auto.person_total"]);
-    const dollars = await meter("mei", "proj_kits", "dollars");
+    const was = await project("mei", "proj_kits");
     const small = await Promise.all([1, 2, 3, 4].map(() => ask(150_000)));
     assert.equal((await auto("lena", small[0])).code, "not_found");
     assert.equal((await auto("wren", small[0])).code, "denied"); // she sees it because Victoria does, but it isn't Victoria's
     for (const r of small.slice(0, 3)) assert.ok((await auto("pip", r)).ok);
     assert.deepEqual((await auto("pip", small[3])).detail.because, ["auto.person_total"]);
-    assert.equal((await meter("mei", "proj_kits", "dollars")).used, dollars.used + 450_000);
+    assert.equal((await project("mei", "proj_kits")).spent, was.spent + 450_000 * 10_000);
     const kept = (await rows("ada", "desk.records")).find((r) => r.id === small[0]);
     assert.deepEqual([kept.approved_by, kept.made_by, kept.stage], ["policy", "person_ada", "Approved"]);
-    assert.ok((await cap("victoria", "proj_kits", "dollars", dollars.used + 460_000)).ok);
-    assert.deepEqual((await run("ravi", "desk.approve", { record: big, stage: "Approved" })).detail.because, ["budget.dollars"]);
+    assert.ok((await cap("victoria", "proj_kits", was.spent + 460_000 * 10_000)).ok);
+    assert.deepEqual((await run("ravi", "desk.approve", { record: big, stage: "Approved" })).detail.because, ["budget.approve"]);
+    // Work and approvals compete for the same dollars: $100 is left, and a million tokens cost $3.
+    assert.ok((await use("forge07", "proj_kits", 33_000_000)).ok);
+    const last = await ask(200);
+    assert.deepEqual((await auto("pip", last)).detail.because.filter((x) => x.startsWith("budget")), ["budget.approve"]);
     const deal = (await rows("tomas", "desk.records")).find((r) => r.title === "Pell & Harrow");
     assert.ok((await run("tomas", "desk.approve", { record: deal.id, stage: "Won" })).ok); // a deal earns, so no budget stops it
 

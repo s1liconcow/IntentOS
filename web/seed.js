@@ -49,26 +49,25 @@ export const ACCOUNTS = [
   { id: "9900", name: "Reserve for commitments", book: "commitment", kind: "memo" },
 ];
 export const TEAMS = { exec: "Executive", platform: "Engineering", finance: "Finance", people: "People", marketing: "Marketing", sales: "Sales", it: "IT" };
-/** What the platform counts, in the units it counts in: cents, tokens, MB-hours, core-seconds and MB. */
-const project = (id, name, cost_center, app, dollars, tokens, memory, compute, storage, earns = 0) => {
-  const meter = ([cap, used], unit) => ({ cap: Math.round(cap * unit), used: Math.round(used * unit) });
-  return { id: `proj_${id}`, name, cost_center, app: app && `app_${app}`, earns, meters: { dollars: meter(dollars, 100), tokens: meter(tokens, 1e6), memory: meter(memory, 1024), compute: meter(compute, 3600), storage: meter(storage, 1024) } };
-};
-// Each pair is the month's budget and what's been used: dollars, millions of tokens, GB-hours, processor hours, GB.
+/** What work costs, in millionths of a dollar: one token, one MB-hour, one core-second, and one MB kept for a month. Placeholders. */
+export const PRICES = { tokens: 3, memory: 5, compute: 14, storage: 22 };
+const project = (id, name, cost_center, app, cap, approved, tokens, memory, compute, storage, earns = 0) =>
+  ({ id: `proj_${id}`, name, cost_center, app: app && `app_${app}`, earns, cap: cap * 1e6, used: { approved: approved * 100, tokens: tokens * 1e6, memory: memory * 1024, compute: compute * 3600, storage: storage * 1024 } });
+// The month's budget in dollars, then what's been used: dollars approved, millions of tokens, GB-hours, processor hours, GB-months.
 export const PROJECTS = [
-  project("exec", "Executive office", "exec", null, [60_000, 21_400], [260, 118], [900, 310], [120, 44], [40, 22]),
-  project("platform", "Engineering general", "platform", null, [180_000, 96_300], [900, 512], [26_000, 17_900], [3_400, 2_310], [420, 351]),
-  project("search", "Search rebuild", "platform", null, [90_000, 38_700], [1_400, 1_322], [14_000, 9_800], [2_600, 1_490], [260, 148]),
-  project("finance", "Finance general", "finance", null, [45_000, 17_200], [180, 74], [1_800, 720], [260, 101], [90, 63]),
-  project("contracts", "Contract tracker", "finance", "contracts", [120_000, 74_000], [90, 31], [400, 120], [60, 18], [30, 12]),
-  project("people", "People general", "people", null, [70_000, 33_900], [240, 97], [1_400, 610], [180, 77], [60, 34]),
-  project("kits", "Starter kits", "people", "kits", [40_000, 9_600], [60, 11], [300, 42], [50, 9], [12, 3]),
-  project("sales", "Sales general", "sales", null, [85_000, 52_800], [420, 268], [2_600, 1_450], [340, 188], [110, 71]),
-  project("deals", "Deals", "sales", "crm", [0, 0], [160, 83], [700, 260], [90, 35], [36, 21], 1),
-  project("quotes", "Quotes", "sales", "quote", [0, 0], [120, 46], [500, 160], [70, 22], [24, 9], 1),
-  project("marketing", "Marketing general", "marketing", null, [95_000, 51_300], [300, 142], [1_500, 690], [210, 96], [140, 88]),
-  project("campaigns", "Campaigns", "marketing", "mix", [240_000, 118_000], [110, 37], [600, 190], [80, 27], [60, 21]),
-  project("it", "IT general", "it", null, [55_000, 24_100], [200, 88], [3_200, 2_050], [420, 266], [180, 139]),
+  project("exec", "Executive office", "exec", null, 60_000, 21_400, 1_180, 3_100, 440, 220),
+  project("platform", "Engineering general", "platform", null, 180_000, 76_300, 9_200, 180_000, 23_000, 14_000),
+  project("search", "Search rebuild", "platform", null, 60_000, 21_700, 10_600, 98_000, 44_000, 8_200),
+  project("finance", "Finance general", "finance", null, 45_000, 17_200, 740, 7_200, 1_010, 630),
+  project("contracts", "Contract tracker", "finance", "contracts", 120_000, 74_000, 310, 1_200, 180, 120),
+  project("people", "People general", "people", null, 70_000, 33_900, 970, 6_100, 770, 340),
+  project("kits", "Starter kits", "people", "kits", 40_000, 9_600, 110, 420, 90, 30),
+  project("sales", "Sales general", "sales", null, 85_000, 42_800, 2_680, 14_500, 1_880, 710),
+  project("deals", "Deals", "sales", "crm", 4_000, 0, 830, 2_600, 350, 210, 1),
+  project("quotes", "Quotes", "sales", "quote", 2_500, 0, 460, 1_600, 220, 90, 1),
+  project("marketing", "Marketing general", "marketing", null, 95_000, 51_300, 1_420, 6_900, 960, 880),
+  project("campaigns", "Campaigns", "marketing", "mix", 240_000, 118_000, 370, 1_900, 270, 210),
+  project("it", "IT general", "it", null, 55_000, 24_100, 880, 20_500, 2_660, 13_900),
 ];
 
 const members = (teams = [], people = [], agents = []) => ({ teams, people: people.map((p) => `person_${p}`), agents: agents.map((a) => `agent_${a}`) });
@@ -118,7 +117,7 @@ const ARTIFACTS = [
     ["# First quarter\n\nWhat we promised, what we did, and what we need from the board", V],
     ["## Three things went right\n\n- Isola Hotels signed at $96,000\n- Twenty-one small apps built by agents, eight of them still in use\n- Search rebuild on schedule", WREN],
     ["## One thing didn't\n\n- Kits for new starters kept landing a week late\n- An app now tracks them from request to desk", V],
-    ["## Where the money went\n\n- Engineering took over a third\n- Search is close to its token budget", WREN, "## Where the money went\n\n- Engineering took over a third\n- Search has used 94% of its token budget, and it's the only project near its limit", WREN],
+    ["## Where the money went\n\n- Engineering took over a quarter\n- Search is close to its budget", WREN, "## Where the money went\n\n- Engineering took over a quarter\n- Search has spent 94% of its budget, more than half of it on tokens, and it's the only project near its limit", WREN],
     ["## What we're asking for\n\n- Agreement to hire a second reliability engineer\n- A view on opening in Lisbon", V],
   ]),
   artifact("hiring", "sheet", "leadership", M, "Hiring plan, first half", [
@@ -133,7 +132,7 @@ const ARTIFACTS = [
     [JSON.stringify({ show: "stat", of: "agent_changes", title: "Changes made by agents here" }), ATLAS],
     [JSON.stringify({ show: "stat", of: "refused", title: "Requests the rules refused" }), ATLAS],
     [JSON.stringify({ show: "bars", of: "changes_by_agent", title: "Changes, by agent" }), ATLAS],
-    [JSON.stringify({ show: "bars", of: "tokens_by_project", title: "Token budget used, by project" }), N],
+    [JSON.stringify({ show: "bars", of: "budget_by_project", title: "Budget spent, by project" }), N],
     [null, null, JSON.stringify({ show: "bars", of: "apps_by_state", title: "Apps, by state" }), SCRIBE],
   ]),
 ];
@@ -194,7 +193,7 @@ export function desk() {
     [1462, "everyone", "person_victoria", "Lovely news. Lena, bring them up to the 52nd floor when they're next in town.", 1],
     [1458, "everyone", "person_lena", "They've already asked about the view.", 1],
     [1210, "everyone", "agent_scribe12", "Yesterday in one line: 1 deal won, 2 leave requests approved, 3 app drafts waiting for someone to publish them."],
-    [420, "engineering", "person_ravi", "Search has used 94% of its tokens for the month. I'd rather we finish the index than start on ranking."],
+    [420, "engineering", "person_ravi", "Search has spent 94% of its budget for the month, more than half of it on tokens. I'd rather we finish the index than start on ranking."],
     [414, "engineering", "person_grace", "Agreed. If we need more, Mei can raise it, but she'll want to know why.", 5],
     [402, "engineering", "agent_otto", "At this week's pace it runs out in two days. Work on it stops there by itself.", 5],
     [380, "finance", "person_mei", "Contract renewals over $50,000 come to me before they're signed, please."],
@@ -216,5 +215,5 @@ export function desk() {
   for (const h of HELPERS) messages.push({ id: `msg_hello${h.id.slice(6)}`, channel: chanOf(h.id), author: h.id, at: at(60), for: h.owner, thread: null, about: null,
     text: `Morning, ${PEOPLE.find((p) => p.id === h.owner).name.split(" ")[0]}. I look after what needs you. Ask me what's waiting, who's near their budget, or to clear whatever the rules can approve without you.` });
   // A command for everything, and then one for each case, because its engine has to work it out first.
-  return [{ apps, projects: PROJECTS, records, channels: CHANNELS, artifacts: ARTIFACTS, messages }, ...works.map((w) => ({ works: [w] }))];
+  return [{ apps, prices: PRICES, projects: PROJECTS, records, channels: CHANNELS, artifacts: ARTIFACTS, messages }, ...works.map((w) => ({ works: [w] }))];
 }

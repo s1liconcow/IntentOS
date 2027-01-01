@@ -124,27 +124,15 @@ when { resource.owner == principal && resource has spends && resource.spends
 forbid (principal, action == Action::"auto_approve", resource is Record)
 when { resource has auto_total && resource.auto_total + resource.amount > 500000 };
 
-// Budgets. Each project has one for dollars, tokens, memory, compute and storage.
+// Budgets. Each project has one, in dollars. What people approve and what work costs both come out of it.
 
-@id("budget.dollars") @kind("spend") @about("Nothing is approved beyond what its project has left to spend")
+@id("budget.approve") @kind("spend") @about("Nothing is approved beyond what its project has left")
 forbid (principal, action in [Action::"approve_record", Action::"auto_approve"], resource is Record)
 when { resource has budget_left && resource.amount > resource.budget_left };
 
-@id("budget.tokens") @kind("spend") @about("Work stops when its project has used up its tokens")
+@id("budget.work") @kind("spend") @about("Work stops when its project can't pay for it")
 forbid (principal, action == Action::"use_resource", resource is Project)
-when { context.unit == "tokens" && resource.tokens.used + context.amount > resource.tokens.cap };
-
-@id("budget.memory") @kind("spend") @about("Work stops when its project has used up its memory")
-forbid (principal, action == Action::"use_resource", resource is Project)
-when { context.unit == "memory" && resource.memory.used + context.amount > resource.memory.cap };
-
-@id("budget.compute") @kind("spend") @about("Work stops when its project has used up its compute")
-forbid (principal, action == Action::"use_resource", resource is Project)
-when { context.unit == "compute" && resource.compute.used + context.amount > resource.compute.cap };
-
-@id("budget.storage") @kind("spend") @about("Work stops when its project has used up its storage")
-forbid (principal, action == Action::"use_resource", resource is Project)
-when { context.unit == "storage" && resource.storage.used + context.amount > resource.storage.cap };
+when { context.cost > resource.budget_left };
 
 @id("budget.use") @kind("permission") @about("You use your own cost center's resources")
 permit (principal is Person, action == Action::"use_resource", resource is Project)

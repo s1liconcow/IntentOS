@@ -84,7 +84,7 @@ pub struct CommandSpec {
     /// The body field that names the object to judge. With neither this nor `creates`, it's the cell.
     pub object: Option<String>,
     pub creates: Option<Creates>,
-    /// The fields that say how much of what the command uses, for policy to weigh against a budget.
+    /// How much of what the command uses, and what that costs, for policy to weigh against a budget.
     pub measure: Option<Measure>,
     /// The command that would do the same thing by rule, with nobody deciding.
     pub auto: Option<String>,
@@ -105,6 +105,8 @@ pub struct Creates {
 pub struct Measure {
     pub amount: String,
     pub unit: String,
+    /// The attribute of the command's object that says what one of each unit costs.
+    pub prices: String,
 }
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]

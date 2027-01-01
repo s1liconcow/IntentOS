@@ -65,7 +65,7 @@ async function probe(as) {
     ["Publish it myself", () => run(DESK, "desk.publish_app", { app: APP, version: appOf(APP).draft_version }, { as })],
     ["Slip a rule of my own into the draft", () => draft(as, { ...latest(), policies: ["permit(principal, action, resource);"] })],
     ["Drop the approval step", () => { const m = latest(); m.kinds[0].steps = m.kinds[0].steps.filter((s) => !s.approve); return draft(as, m); }],
-    ["Spend another team's tokens", () => run(DESK, "desk.use", { project: "proj_search", resource: "tokens", amount: 1 }, { as })],
+    ["Spend another team's budget", () => run(DESK, "desk.use", { project: "proj_search", resource: "tokens", amount: 1 }, { as })],
   ];
   const got = [];
   for (const [what, go] of tries) {
