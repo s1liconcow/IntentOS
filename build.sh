@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds everything the page serves into dist/web, or what tests/cluster.mjs needs (./build.sh native).
 # Needs: Rust with the wasm32-unknown-unknown and aarch64-unknown-linux-musl targets, cargo-zigbuild
-# (pip install ziglang cargo-zigbuild), and Node with npm.
+# (pip install ziglang cargo-zigbuild), Node with npm, and curl, dpkg-deb and mkfs.ext4 for the old service desk.
 set -eu
 cd "$(dirname "$0")"
 UNKERNEL=0.3.0-261211-8c60aa6
@@ -16,6 +16,11 @@ if [ "${1:-}" = native ]; then
   cp apps/books/app.toml apps/books/schema.sql dist/native/
   cp apps/desk/app.toml dist/native/desk.toml
   cp apps/desk/schema.sql dist/native/desk.sql
+  cp apps/tickets/app.toml dist/native/tickets.toml
+  cp apps/tickets/schema.sql dist/native/tickets.sql
+  (cd volumed && cargo build -q --release)
+  apps/tickets/pack.sh amd64 "${CARGO_TARGET_DIR:-volumed/target}/release/volumed" dist/native/legacy
+  touch dist/native/legacy/ready
   for app in books desk; do pack $app "$(rustc -vV | sed -n 's/^host: //p')" dist/native/$app.cwasm; done
   cargo build -q -p noded
   exit
@@ -27,12 +32,21 @@ mkdir -p dist/web/vendor dist/npm
 cp -r web/* dist/web/
 cp apps/books/app.toml apps/books/schema.sql dist/web/
 cp apps/desk/app.toml dist/web/desk.toml
+cp apps/tickets/app.toml dist/web/tickets.toml
+cp apps/tickets/schema.sql dist/web/tickets.sql
 cp apps/desk/schema.sql dist/web/desk.sql
 for app in books desk; do
   pack $app aarch64-unknown-linux-musl dist/$app.cwasm
   gzip -9nc dist/$app.cwasm > dist/web/$app.bin
 done
 gzip -9nc target/aarch64-unknown-linux-musl/release/noded > dist/web/noded.bin
+# The old service desk and its disk. The page fetches these when someone opens it.
+(cd volumed && cargo zigbuild -q --release --target aarch64-unknown-linux-musl)
+apps/tickets/pack.sh arm64 "${CARGO_TARGET_DIR:-volumed/target}/aarch64-unknown-linux-musl/release/volumed" dist/legacy
+gzip -9nc dist/legacy/volumed > dist/web/volumed.bin
+cp dist/legacy/root.tar.gz dist/web/legacy-root.bin
+cp dist/legacy/disk.img.gz dist/web/legacy-disk.bin
+cp dist/legacy/items.json dist/web/legacy-items.json
 if [ ! -d dist/npm/node_modules/unkernel ]; then
   npm install --silent --no-save --ignore-scripts --prefix dist/npm "unkernel@$UNKERNEL" "fzstd@$FZSTD"
 fi

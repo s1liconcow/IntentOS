@@ -405,11 +405,90 @@ const runs = {
     await page.waitForFunction(() => desk.story.begun);
   },
 
+  // A program from 2014, run by the nodes, with its own pages in a frame.
+  async legacy() {
+    const { page, shot } = await open("legacy");
+    await pause(page);
+    const t = Date.now();
+    await app(page, "tickets");
+    const desk = win(page, "Service desk"), old = page.frameLocator('iframe[title="The service desk\'s own page"]');
+    const running = () => page.waitForFunction(() => window.desk.P.nodes.find((n) => n.cell("legacy/tickets")?.app === "running" && n.cell("legacy/tickets").fresh)?.id).then((h) => h.jsonValue());
+    await old.getByText("Backup tape robot has stopped").waitFor();
+    const started = Date.now() - t;
+    await shot("open");
+    // None of its scripts get as far as the frame, and the frame wouldn't run them.
+    assert.equal(await old.locator("script").count(), 0);
+    assert.doesNotMatch(await page.locator(".legacy iframe").getAttribute("sandbox"), /script/);
+    const robot = async (who) => {
+      await as(page, who);
+      await old.getByText(`Signed in as ${who.split(" ")[0].toLowerCase()}`).waitFor();
+      await old.getByRole("link", { name: "Open tickets" }).click();
+      await old.locator("tr", { hasText: "Backup tape robot" }).getByRole("link").click();
+      await old.getByRole("link", { name: "Change or close this ticket" }).click();
+      await old.locator("#status").selectOption("Closed");
+      await old.locator("textarea").fill("Swapped the arm.");
+      await old.getByRole("button", { name: "Submit" }).click();
+    };
+    const changes = () => page.evaluate(() => [...window.desk.P.slots.values()].filter((s) => s.header.cell === "legacy/tickets").length), before = await changes();
+    await robot("Ada Okafor");
+    await desk.locator(".said", { hasText: "No rule allows it. Victoria Hale could" }).waitFor();
+    await robot("Sam Idowu");
+    await desk.locator(".said", { hasText: /ticket\.not_your_own\)\. Victoria Hale could/ }).waitFor();
+    await shot("refused");
+    await desk.getByRole("button", { name: "See every rule that was checked" }).click();
+    await page.locator("#check").getByText("Sam Idowu reported this, and it's marked critical").waitFor();
+    await shot("checks");
+    await page.keyboard.press("Escape");
+    assert.equal(await changes(), before); // a refusal leaves nothing behind
+    await robot("Victoria Hale");
+    await desk.locator(".said", { hasText: "The app did it" }).waitFor();
+    await old.locator("tr", { hasText: "Status" }).getByText("Closed").waitFor();
+    await old.getByText("Swapped the arm.").waitFor();
+    await shot("closed");
+    // One of its own pages that isn't on the list stays shut, even to a link that it hides.
+    await old.locator('a[href^="/tkthistory/"]').dispatchEvent("click");
+    await desk.locator(".said", { hasText: "doesn't let that page out" }).waitFor();
+    // An assistant sends the same command without the form.
+    await as(page, "Ada Okafor");
+    await old.getByText("Signed in as ada").waitFor();
+    await desk.getByRole("button", { name: "Have Pip file one" }).click();
+    await old.getByText("Sent by Pip, as a command").waitFor();
+    await desk.getByText("The platform has this as Ada Okafor's ticket, filed by Pip.").waitFor();
+    // The power goes while the app is at work. Whatever the ledger says is what the disk says.
+    await old.getByRole("link", { name: "New ticket" }).click();
+    await old.locator('input[name="title"]').fill("Cut off in the middle");
+    const was = await running(), slots = await page.evaluate(() => window.desk.P.slots.size);
+    await old.getByRole("button", { name: "Submit" }).click();
+    await page.waitForFunction((n) => window.desk.P.slots.size > n, slots, { polling: 5 });
+    const cut = Date.now();
+    await page.evaluate((id) => window.desk.P.nodes.find((n) => n.id === id).cutPower(), was);
+    await desk.locator(".said", { hasText: /nobody knows if it happened|The app did it/ }).waitFor();
+    const moved = Date.now() - cut, unsure = /nobody knows/.test(await desk.locator(".said").textContent());
+    assert.notEqual(await running(), was);
+    await shot("cut");
+    await old.getByRole("link", { name: "All tickets" }).click();
+    await old.getByText("Door to the 52nd floor terrace sticks").waitFor();
+    const there = await old.getByText("Cut off in the middle").count();
+    assert.ok(there <= 1 && (unsure || there === 1));
+    await desk.getByRole("button", { name: "Start Node" }).click();
+    // A reload starts both machines from nothing but storage.
+    await page.reload();
+    await up(page);
+    await app(page, "tickets");
+    await old.getByRole("link", { name: "All tickets" }).click();
+    await old.locator("tr", { hasText: "Backup tape robot" }).getByText("Closed").waitFor();
+    assert.equal(await old.getByText("Cut off in the middle").count(), there);
+    await intact(page);
+    const show = await page.evaluate(async () => { const c = window.desk.P.client, t = performance.now(); for (let i = 0; i < 10; i++) { const r = await c.page(window.desk.P.who.person_ada, "legacy/tickets", "/rptview?rn=2"); if (!r.ok) throw new Error(r.code); } return Math.round((performance.now() - t) / 10); });
+    const save = await page.evaluate(async () => { const c = window.desk.P.client, ms = []; for (let i = 0; i < 5; i++) { const t = performance.now(), r = await c.command(window.desk.P.who.person_ada, "legacy/tickets", "tickets.file", { title: `Timing ${i}`, type: "Laptop", severity: "Minor", details: "" }); if (r.outcome?.state !== "done") throw new Error(JSON.stringify(r)); ms.push(performance.now() - t); } return Math.round(ms.sort((a, b) => a - b)[2]); });
+    return `first open ${started} ms, a page ${show} ms, a change ${save} ms, the other node had it ${moved} ms after the cut${unsure ? ", outcome unknown" : ""}`;
+  },
+
   async phone() {
     const { page, shot } = await open("phone", { width: 375, height: 760 });
     await pause(page);
     await shot("welcome");
-    for (const id of ["app_crm", "pulse", "shop", "app_hr", "rules", "artifacts"]) {
+    for (const id of ["app_crm", "pulse", "shop", "app_hr", "rules", "artifacts", "tickets"]) {
       await app(page, id);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 375));
       await shot(id);

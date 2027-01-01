@@ -1614,6 +1614,7 @@ dependencies = [
  "aws-lc-rs",
  "axum",
  "bytes",
+ "libc",
  "object_store",
  "rusqlite",
  "serde",
@@ -1623,6 +1624,7 @@ dependencies = [
  "stack-log",
  "stack-policy",
  "stack-runtime",
+ "stack-wrap",
  "tokio",
 ]
 
@@ -2627,6 +2629,19 @@ dependencies = [
  "stack-log",
  "toml",
  "wasmtime",
+]
+
+[[package]]
+name = "stack-wrap"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rusqlite",
+ "serde_json",
+ "stack-cell",
+ "stack-log",
+ "stack-policy",
+ "stack-runtime",
 ]
 
 [[package]]

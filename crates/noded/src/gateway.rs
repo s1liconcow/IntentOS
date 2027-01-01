@@ -39,7 +39,7 @@ pub async fn serve(State(g): State<Arc<Gateway>>, req: Request) -> Response {
                 "denied" => 403,
                 "not_found" => 404,
                 "slow_down" => 429,
-                "unknown" | "not_owner" | "stale" | "behind" => 503,
+                "unknown" | "not_owner" | "stale" | "behind" | "starting" => 503,
                 _ => 409,
             };
             (StatusCode::from_u16(code).unwrap(), json!({ "code": r.code, "message": r.message, "detail": r.detail }))
@@ -101,6 +101,13 @@ async fn cell_request(g: &Gateway, method: &str, path: &str, headers: &HeaderMap
         cell.read(Read::History { caller, object: object.into(), at_least, reply })?;
         return answer.await.map_err(gone)?;
     }
+    if let Some(target) = rest.strip_prefix("pages/").filter(|_| method == "GET") {
+        // The app's own path and query, in hex, so that the signature covers all of it.
+        let target = stack_log::unhex(target).ok().and_then(|b| String::from_utf8(b).ok()).ok_or_else(missing)?;
+        let (reply, answer) = oneshot::channel();
+        cell.read(Read::Page { caller, target, reply })?;
+        return answer.await.map_err(gone)?;
+    }
     let name = rest.strip_prefix("queries/").filter(|_| method == "GET").ok_or_else(missing)?;
     let fresh = head("stack-fresh") == Some("true");
     let (reply, answer) = oneshot::channel();
@@ -112,7 +119,7 @@ async fn cell_request(g: &Gateway, method: &str, path: &str, headers: &HeaderMap
 fn catalog(g: &Gateway) -> Value {
     let cells = g.cells.iter().map(|c| {
         let commands: Vec<Value> =
-            c.manifest.commands.iter().map(|(name, s)| json!({ "name": name, "action": s.action, "body": s.schema() })).collect();
+            c.manifest.commands.iter().map(|(name, s)| json!({ "name": name, "action": s.action, "body": s.schema(), "sends": s.sends })).collect();
         json!({ "cell": c.id, "commands": commands, "queries": c.manifest.queries.keys().collect::<Vec<_>>() })
     });
     Value::Array(cells.collect())
@@ -130,7 +137,7 @@ async fn status(g: &Gateway) -> Value {
         let s = c.seen.lock().unwrap().clone();
         cells.push(json!({
             "cell": c.id, "slot": s.slot, "epoch": s.epoch, "owner": s.owner, "owning": s.term.is_some(),
-            "fresh": c.fresh(&g.node), "copy": digest,
+            "fresh": c.fresh(&g.node), "copy": digest, "app": c.app(),
         }));
     }
     json!({

@@ -7,6 +7,7 @@ import { openEngine, openOrders, openShop, openWelcome } from "./windows.js";
 import { openResources } from "./resources.js";
 import { openRules } from "./graph.js";
 import { openArtifact } from "./artifacts.js";
+import { openTickets } from "./legacy.js";
 import { openApp } from "./thin.js";
 import { chat, drawChat, stepAside, toggleChat, unreadCount, wireChat } from "./chat.js";
 import { APP, story, tell, whenDrafted } from "./story.js";
@@ -48,6 +49,7 @@ function dock() {
     null,
     ["orders", "Purchase orders", "receipt", "#d3a94f", () => openOrders()],
     ...live.sort((a, b) => (a.id === APP) - (b.id === APP)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id)]),
+    ["tickets", "Service desk", "ticket", "#a8a294", openTickets],
     null,
     ["engine", "Engine room", "engine", "#9aa7b5", openEngine],
   ];

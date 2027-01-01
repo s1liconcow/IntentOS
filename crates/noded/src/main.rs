@@ -1,9 +1,10 @@
-//! `noded`: runs a node. In this slice every node holds a copy of three cells: `org`, `books/us` and `desk/us`.
+//! `noded`: runs a node. In this slice every node holds a copy of four cells: `org`, `books/us`, `desk/us` and `legacy/tickets`.
 
 mod actor;
 mod gateway;
 mod judge;
 mod lease;
+mod legacy;
 mod s3;
 
 use actor::Hooks;
@@ -13,6 +14,7 @@ use serde_json::{Value, json};
 use stack_cell::{Cell, Command, LogStore};
 use stack_identity::{Directory, Org};
 use stack_runtime::{App, Manifest};
+use stack_wrap::Wrapped;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
@@ -73,6 +75,9 @@ fn main() -> Result<()> {
     let books = unsafe { App::load(&text("app.toml")?, &text("schema.sql")?, &read("books.cwasm")?) }?;
     let desk = unsafe { App::load(&text("desk.toml")?, &text("desk.sql")?, &read("desk.cwasm")?) }?;
 
+    let tickets = Wrapped::new(Manifest::parse(&text("tickets.toml")?)?, &text("tickets.sql")?)?;
+    let program = legacy::Program::new(Manifest::parse(&text("tickets.toml")?)?.wrap.context("tickets.toml has no wrap section")?, PathBuf::from(arg("--legacy")?), data.join("legacy"), arg("--store")?);
+
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let store: Arc<dyn LogStore> = Arc::new(s3::S3::new(&arg("--store")?, "stack", rt.handle().clone())?);
     let node = Arc::new(Node {
@@ -105,6 +110,7 @@ fn main() -> Result<()> {
             start_org(&n, &enroll)?,
             start_app(&n, "books/us", books, setup(OPEN_BOOKS.into(), "books.open_entity", json!({ "accounts": enroll.accounts }))),
             start_app(&n, "desk/us", desk, setup(FILL_DESK.into(), "desk.import", enroll.desk)),
+            start_wrapped(&n, "legacy/tickets", tickets, program),
         ];
         let gateway = gateway::Gateway { cells, node: n.clone() };
         println!("{} is ready on {listen}", n.name);
@@ -143,6 +149,7 @@ fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
             left.0.clone()
         }),
         probe: true,
+        wrapped: None,
     };
     let manifest = Arc::new(Manifest::parse(include_str!("../../identity/org.toml"))?);
     Ok(actor::start(node.clone(), "org", manifest, Org::default(), hooks))
@@ -161,6 +168,59 @@ fn start_app(node: &Arc<Node>, id: &'static str, app: App, first: Command) -> ac
             vec![first.clone()]
         }),
         probe: false,
+        wrapped: None,
     };
     actor::start(node.clone(), id, app.shared_manifest(), app, hooks)
+}
+
+/// A cell that keeps the ledger of a program outside the platform. Its owner runs the program.
+fn start_wrapped(node: &Arc<Node>, id: &'static str, app: Wrapped, program: legacy::Program) -> actor::Handle {
+    let (n, program, p) = (node.clone(), Arc::new(program), app.clone());
+    let (runs, tries) = (program.clone(), Mutex::new((0, Instant::now())));
+    // Whatever goes wrong here is tried again, a little later each time.
+    let prepare = move |cell: &Cell<Wrapped>| -> Result<Vec<Command>> {
+        let job = |id: &str| id.trim_start_matches("cmd_").to_string();
+        let lost: Vec<Command> = stack_wrap::unfinished(&cell.db).iter().map(|id| {
+            let why = "the machine stopped while the app was working on it, so look before you send it again";
+            setup(format!("cmd_{}end", job(id)), stack_wrap::FINISH, json!({ "job": id, "state": "unknown", "why": why }))
+        }).collect();
+        if !lost.is_empty() {
+            return Ok(lost);
+        }
+        match stack_wrap::volume(&cell.db) {
+            // Each try has a volume of its own, and the one the ledger names is the disk.
+            None => Ok(vec![setup(format!("cmd_movein{}", cell.epoch), stack_wrap::IMPORT, runs.import(&format!("tickets-{}-{}", cell.epoch, stack_cell::now_micros()))?)]),
+            Some(volume) => runs.start(&volume).map(|_| vec![]),
+        }
+    };
+    let ready = program.clone();
+    let hooks = Hooks {
+        changed: Box::new(|_: &Cell<Wrapped>| Ok(())),
+        current: Box::new(|_| {}),
+        chores: Box::new(move |cell| {
+            let mut t = tries.lock().unwrap();
+            if n.directory().is_none() || !ready.arrived() || ready.running() || Instant::now() < t.1 {
+                return vec![];
+            }
+            prepare(cell).inspect(|_| t.0 = 0).unwrap_or_else(|e| {
+                println!("{id}: {e:#}");
+                *t = (t.0 + 1, Instant::now() + std::time::Duration::from_secs(1 << t.0.min(4)));
+                vec![]
+            })
+        }),
+        probe: false,
+        wrapped: Some(actor::Wrapped {
+            program: program.clone(),
+            send: Box::new(move |_, cmd| {
+                let (path, form) = p.form(cmd).expect("only commands with a form get this far");
+                let mut body = program.send(&judge::account(&cmd.actor), &path, &form);
+                body["job"] = json!(cmd.id);
+                let on_behalf_of = Some(cmd.on_behalf_of.clone().unwrap_or_else(|| cmd.actor.clone()));
+                Command { on_behalf_of, ..setup(format!("{}end", cmd.id), stack_wrap::FINISH, body) }
+            }),
+            outcome: stack_wrap::outcome,
+            find: Wrapped::find,
+        }),
+    };
+    actor::start(node.clone(), id, app.manifest(), app, hooks)
 }

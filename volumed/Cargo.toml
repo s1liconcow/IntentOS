@@ -1,0 +1,27 @@
+# A disk in object storage, for apps that can only write to a file system (spec section 5.10).
+# It's its own workspace because s3-append-proxy pins another version of SQLite than `cell` does.
+[package]
+name = "volumed"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+append-nbd = { git = "https://github.com/s1liconcow/s3-append-proxy", rev = "6fe2327e8ae7d5ece11b06f4b02899e7727dd359" }
+append-proxy = { git = "https://github.com/s1liconcow/s3-append-proxy", rev = "6fe2327e8ae7d5ece11b06f4b02899e7727dd359" }
+clap = { version = "4", features = ["derive"] }
+fuser = { version = "0.17", default-features = false }
+futures = "0.3"
+libc = "0.2"
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "time"] }
+
+[patch.crates-io]
+raft-proto = { git = "https://github.com/s1liconcow/s3-append-proxy", rev = "6fe2327e8ae7d5ece11b06f4b02899e7727dd359" }
+
+[profile.release]
+codegen-units = 16
+strip = "symbols"

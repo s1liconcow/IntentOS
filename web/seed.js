@@ -15,7 +15,7 @@ export const PEOPLE = [
   person("sam", "Sam Idowu", "IT", "it", "it", 0),
 ];
 
-const reads = ["view_app", "view_channel", "view_record", "view_project", "view_policy"];
+const reads = ["view_app", "view_tickets", "view_ticket", "view_channel", "view_record", "view_project", "view_policy"];
 const works = [...reads, "post_message", "create_record", "move_record", "draft_app", "use_resource", "make_artifact", "suggest_edit"];
 const agent = (id, name, title, per_second, scope = works) => ({ id: `agent_${id}`, name, title, owner: "person_nadia", scope, per_second });
 const FLEET = [
@@ -26,7 +26,7 @@ const FLEET = [
   agent("scribe12", "scribe-12", "Notes, summaries and slides", 6, [...reads, "post_message", "use_resource", "make_artifact", "suggest_edit"]),
 ];
 // Everyone has an assistant of their own. It acts for that person, and nobody else can read what they say to each other.
-const helps = [...reads, "post_message", "auto_approve", "use_resource", "make_artifact", "suggest_edit"];
+const helps = [...reads, "post_message", "file_ticket", "auto_approve", "use_resource", "make_artifact", "suggest_edit"];
 export const HELPERS = [["wren", "victoria"], ["pip", "ada"], ["fern", "grace"], ["otto", "ravi"], ["juno", "mei"], ["iris", "nadia"], ["rook", "tomas"], ["dot", "lena"], ["hex", "sam"]]
   .map(([id, owner]) => ({ id: `agent_${id}`, name: id[0].toUpperCase() + id.slice(1), title: owner === "victoria" ? "Chief of staff" : "Assistant", owner: `person_${owner}`, scope: helps, per_second: 6, assists: true }));
 export const AGENTS = [...FLEET, ...HELPERS];

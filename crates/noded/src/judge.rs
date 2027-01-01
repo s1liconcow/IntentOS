@@ -192,6 +192,58 @@ pub fn check<L: Logic>(
     }))
 }
 
+/// The name a wrapped app knows someone by. Agents share one, and the ledger says which it was.
+pub fn account(who: &str) -> String {
+    who.strip_prefix("person_").unwrap_or("agents").into()
+}
+
+/// Whether someone may see a page of a wrapped app. Returns their account, the path and the query.
+#[allow(clippy::too_many_arguments)]
+pub fn page<L: Logic>(
+    node: &Node, manifest: &Manifest, cell: &str, caller: &Caller, target: &str, db: &Db, guard: &Guard, logic: &mut L,
+    find: fn(&L, &Db, &str) -> Result<String, Rejection>,
+) -> Result<(String, String, String), Rejection> {
+    let org = node.directory().ok_or_else(|| Rejection::new("stale", "this node hasn't read org yet"))?;
+    let (who, s) = caller.resolve(node, &org)?;
+    let missing = || Rejection::new("not_found", "that page isn't one of the pages this app may show");
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let plain = |t: &str| t.bytes().all(|b| b.is_ascii_graphic());
+    if !plain(target) || path.contains("..") || path.contains('%') {
+        return Err(missing());
+    }
+    let pages = manifest.wrap.iter().flat_map(|w| &w.pages);
+    let mut fits = pages.filter_map(|p| {
+        // An item's page can end in its ID: /tktview/4f2a or /tktview?name=4f2a.
+        let rest = path.strip_prefix(p.path.as_str())?;
+        let tail = p.item.as_ref().and_then(|_| rest.strip_prefix('/'));
+        (rest.is_empty() || tail.is_some_and(|t| !t.is_empty() && !t.contains('/'))).then_some((p, tail))
+    });
+    let (page, tail) = fits.next().ok_or_else(missing)?;
+    let (action, resource, label) = match (&page.item, &page.action) {
+        (Some(field), _) => {
+            // The query may say which item, and nothing else, or the app could show another one than was judged.
+            let named = query.strip_prefix(field.as_str()).and_then(|q| q.strip_prefix('='));
+            let id = match (tail, named) {
+                (Some(id), None) if query.is_empty() => id,
+                (None, Some(id)) => id,
+                _ => return Err(missing()),
+            };
+            let object = find(logic, db, id)?;
+            let kind = manifest.objects.get(stack_cell::kind_of(&object)).ok_or_else(missing)?;
+            (kind.view.clone(), describe(logic, db, guard, &object)?, kind.label.clone())
+        }
+        (_, Some(action)) => (action.clone(), json!({ "type": "Cell", "id": cell }), "internal".into()),
+        _ => return Err(missing()),
+    };
+    if !stack_policy::readable(&label, s.policy_age) {
+        return Err(Rejection::new("stale", "this node's copy of the rules is too old"));
+    }
+    if !ask(&org, &who, &action, &resource, &s)?.allow {
+        return Err(Rejection::new("denied", format!("no policy lets you {action}")));
+    }
+    Ok((account(&who), path.into(), query.into()))
+}
+
 /// Where an object came from and what has happened to it, for anyone who may view it.
 #[allow(clippy::too_many_arguments)]
 pub fn history<L: Logic>(

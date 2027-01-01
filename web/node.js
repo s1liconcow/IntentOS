@@ -23,6 +23,9 @@ export class PageNode {
     this.#watch(worker);
   }
 
+  /** Puts more files where the node can read them. */
+  give(path, files) { this.worker?.postMessage({ type: "mount", path, files }); }
+
   /** Everything the node held in memory and on disk is gone. */
   cutPower() {
     this.worker?.terminate();

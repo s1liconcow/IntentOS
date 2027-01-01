@@ -1,8 +1,8 @@
 // Two real node processes against the page's own object store and client code, without a browser.
 //   node tests/cluster.mjs [scenario ...]
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { Client, newId, newSession, sign } from "../web/client.js";
@@ -30,7 +30,17 @@ async function until(what, check, ms = 40_000) {
   throw new Error(`gave up waiting: ${what}`);
 }
 
+/** The kernel keeps a dead node's mounts until someone lets go of them. */
+function letGo(dir) {
+  for (const line of readFileSync("/proc/mounts", "utf8").split("\n").reverse()) {
+    const at = line.split(" ")[1];
+    if (at?.startsWith(`${dir}/`)) spawnSync("umount", ["-l", at]);
+  }
+}
+
+const TICKETS = "legacy/tickets";
 async function cluster(name) {
+  const legacy = name.startsWith("legacy");
   const dir = mkdtempSync(`${tmpdir()}/${name}-`);
   const objects = new MemoryObjects(), store = new ObjectStore(objects);
   const s3 = createServer((c) => {
@@ -46,7 +56,7 @@ async function cluster(name) {
   const boot = async (id) => {
     const port = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
     const child = spawn(`${root}target/debug/noded`, ["--node", id, "--store", `http://127.0.0.1:${s3.address().port}`, "--data", `${dir}/${id}-${port}`,
-      "--listen", `127.0.0.1:${port}`, "--enroll", `${dir}/enroll.json`, "--app", `${root}dist/native`]);
+      "--listen", `127.0.0.1:${port}`, "--enroll", `${dir}/enroll.json`, "--app", `${root}dist/native`, "--legacy", legacy ? `${root}dist/native/legacy` : `${dir}/none`]);
     child.stdout.on("data", (d) => process.env.VERBOSE && process.stdout.write(`[${name} ${id}] ${d}`));
     child.stderr.on("data", (d) => process.stdout.write(`[${name} ${id}] ${d}`));
     nodes[id] = {
@@ -76,18 +86,24 @@ async function cluster(name) {
   });
   await boot("node_a");
   await until("node_a owns every cell", async () => (await owner("org")) && (await owner("books/us")) && (await owner("desk/us")));
-  await until("the books to open", async () => (await nodes.node_a.status()).cells.every((c) => c.slot >= 2));
+  await until("the books to open", async () => (await nodes.node_a.status()).cells.every((c) => c.slot >= 2 || (c.cell === TICKETS && !legacy)));
   await boot("node_b");
   // Everyone's session has to reach the log first.
   await until("sessions", async () => (await client.query(who.sam, "org", "org.people")).ok);
+  const running = () => until("the old service desk to start", async () => (await owner(TICKETS))?.id && (await (await owner(TICKETS)).status())?.cells.find((c) => c.cell === TICKETS).app === "running");
+  if (legacy) await running();
   return {
+    dir, running,
+    page: (p, target) => client.page(who[p], TICKETS, target),
+    ticket: (p, extra, opts) => client.command(who[p], TICKETS, "tickets.file", { title: "Kettle on 51 trips the lights", type: "Building", severity: "Minor", details: "Every time.", ...extra }, opts),
+    act: (p, name, ticket, extra, opts) => client.command(who[p], TICKETS, `tickets.${name}`, { ticket, severity: "Minor", remark: "", ...extra }, opts),
     objects, store, who, nodes, client, owner, log, boot, agree,
     order: (p, extra, opts) => client.command(who[p], "books/us", "books.request_po", { ...ORDER, ...extra }, opts),
     approve: (p, po, opts) => client.command(who[p], "books/us", "books.approve_po", { po }, opts),
     orders: (p, opts) => client.query(who[p], "books/us", "books.orders", opts),
     async stop() {
       // What must hold after every scenario: one unbroken chain per cell, and no command twice.
-      for (const cell of ["org", "books/us", "desk/us"]) {
+      for (const cell of ["org", "books/us", "desk/us", TICKETS]) {
         const slots = await log(cell);
         assert.deepEqual(checkChain(slots), []);
         const ids = slots.flatMap((s) => s.events.map((e) => e.envelope.id));
@@ -95,12 +111,123 @@ async function cluster(name) {
       }
       for (const n of Object.values(nodes)) n.child.kill("SIGKILL");
       s3.close();
+      if (legacy) letGo(dir);
       rmSync(dir, { recursive: true });
     },
   };
 }
 
 const scenarios = {
+  // An unmodified program from 2014, with its disk in object storage. Needs root, for its mounts.
+  async legacy(c) {
+    const items = JSON.parse(readFileSync(`${root}apps/tickets/data/items.json`, "utf8"));
+    const robot = items.find((i) => i.attrs.severity === "Critical").item, vpn = items.find((i) => i.attrs.title.startsWith("VPN")).item;
+    const shown = async (p, target) => { const r = await c.page(p, target); assert.ok(r.ok, JSON.stringify(r)); return r.answer; };
+    const list = await shown("ada", "/rptview?rn=1");
+    assert.match(list.text, /Backup tape robot has stopped/);
+    assert.match(list.text, /Signed in as ada/);
+    assert.match((await shown("sam", `/tktview/${robot.slice(4)}`)).text, /dropped a tape on Tuesday/);
+    // Nothing gets in but the pages on the list, and an item's page can't be made to show another item.
+    for (const t of ["/setup", "/login", "/xfer", "/rptsql?rn=1", "/tktview", "/tktview?name=nosuch", `/tktview?name=${vpn.slice(4)}&name=${robot.slice(4)}`, `/tktview/${vpn.slice(4)}?name=${robot.slice(4)}`, "/../etc/passwd"])
+      assert.equal((await c.page("sam", t)).code, "not_found", t);
+    // A form sent as a page can't change anything: the disk is read-only.
+    const before = (await c.log(TICKETS)).length;
+    await c.page("sam", "/tktnew?title=Sneaky&type=Laptop&severity=Minor&icomment=x&submit=Submit&csrf=");
+    assert.doesNotMatch((await shown("sam", "/rptview?rn=2")).text, /Sneaky/);
+    assert.equal((await c.log(TICKETS)).length, before);
+
+    const made = await c.ticket("ada");
+    assert.ok(made.ok, JSON.stringify(made));
+    assert.equal(made.outcome.state, "done");
+    assert.ok(made.outcome.disk.bytes > 0);
+    const ticket = made.outcome.item;
+    assert.match((await shown("grace", made.outcome.page)).text, /Kettle on 51 trips the lights/);
+    // The same command again: the same ticket, and the app isn't asked twice.
+    const again = await c.ticket("ada", {}, { id: made.id });
+    assert.equal(again.outcome.item, ticket);
+    assert.equal((await shown("ada", "/rptview?rn=1")).text.match(/Kettle on 51/g).length, 1);
+    assert.equal((await c.ticket("ada", { type: "Yacht" })).code, "invalid");
+
+    // The app would let anyone do any of this.
+    const no = async (r, rule) => { r = await r; assert.equal(r.code, "denied", JSON.stringify(r)); assert.deepEqual(r.detail.because, rule ? [rule] : []); };
+    await no(c.act("grace", "change", ticket, { status: "In_progress" }));
+    await no(c.act("ada", "close", ticket));
+    await no(c.act("sam", "close", robot, { severity: "Critical" }), "ticket.not_your_own");
+    await no(c.act("sam", "change", robot, { status: "Open", severity: "Minor" }), "ticket.not_your_own");
+    assert.ok((await c.act("ada", "change", ticket, { status: "Open", severity: "Important", remark: "And the lift." })).ok);
+    assert.ok((await c.act("sam", "close", ticket, { remark: "New kettle." })).ok);
+    assert.ok((await c.act("victoria", "close", robot, { severity: "Critical", remark: "Replaced." })).ok);
+    assert.match((await shown("ada", `/tktview/${robot.slice(4)}`)).text, /Closed/);
+    // An assistant can file one for its person, and the ledger names both. The app only ever sees "agents".
+    const filed = await c.ticket("pip", { title: "Ada's badge has expired" });
+    assert.ok(filed.ok, JSON.stringify(filed));
+    await no(c.act("pip", "close", filed.outcome.item));
+    const events = (await c.log(TICKETS)).flatMap((s) => s.events);
+    const sent = events.find((e) => e.envelope.command === filed.id);
+    assert.deepEqual([sent.envelope.type, sent.envelope.actor, sent.envelope.for], ["legacy.sent", "agent_pip", "person_ada"]);
+    // Whoever leaves loses this app too, though it still has an account for them.
+    assert.ok((await c.client.command(c.who.sam, "org", "org.end_person", { person: "person_lena" })).ok);
+    await until("the old app is closed to Lena", async () => (await c.page("lena", "/rptview?rn=1")).code === "unauthenticated", 8000);
+    // Nobody but the node says how a request ended.
+    assert.notEqual((await c.client.command(c.who.sam, TICKETS, "legacy.finish", {})).ok, true);
+  },
+
+  async legacy_takeover(c) {
+    const made = await c.ticket("ada");
+    assert.ok(made.ok, JSON.stringify(made));
+    const old = await c.owner(TICKETS), other = Object.values(c.nodes).find((n) => n !== old);
+    // The power goes the moment a request is in the ledger, before the app's answer is.
+    const seen = (await c.log(TICKETS)).length, id = `cmd_${newId()}`;
+    const waiting = c.ticket("grace", { title: "Cut off" }, { id });
+    await until("the request to reach the ledger", async () => (await c.log(TICKETS)).length > seen, 5000);
+    old.child.kill("SIGKILL");
+    const cut = await waiting;
+    assert.ok(cut.ok, JSON.stringify(cut));
+    assert.equal(cut.outcome.state, "unknown");
+    await c.running();
+    assert.equal((await c.owner(TICKETS)).id, other.id);
+    // What was saved is there, once. What was cut off is there at most once, and the ledger says to look.
+    const list = (await c.page("ada", "/rptview?rn=1")).answer.text;
+    assert.equal(list.match(/Kettle on 51/g).length, 1);
+    assert.ok((list.match(/Cut off/g) ?? []).length <= 1);
+    assert.ok((await c.ticket("grace", { title: "After the cut" })).ok);
+    await c.boot(old.id);
+    await c.agree();
+  },
+
+  async legacy_frozen(c) {
+    const old = await c.owner(TICKETS), other = Object.values(c.nodes).find((n) => n !== old);
+    old.child.kill("SIGSTOP");
+    await until("the other node runs the app", async () => (await other.status())?.cells.find((x) => x.cell === TICKETS).app === "running");
+    const made = await c.ticket("ada");
+    assert.ok(made.ok, JSON.stringify(made));
+    old.child.kill("SIGCONT");
+    // It wakes up holding a disk it no longer owns. It must neither show nor change anything.
+    const only = new Client(() => [old]);
+    for (let i = 0; i < 10; i++) {
+      assert.notEqual((await only.page(c.who.ada, TICKETS, "/rptview?rn=1")).ok, true);
+      await sleep(200);
+    }
+    assert.match((await c.page("ada", made.outcome.page)).answer.text, /Kettle on 51/);
+    assert.ok((await c.act("ada", "change", made.outcome.item, { status: "Open", remark: "Still here." })).ok);
+  },
+
+  async legacy_storage(c) {
+    // While storage is away nothing is saved, and nothing says it was.
+    c.store.faults.offline = true;
+    const waiting = c.ticket("ada", {}, { patience: 60_000 });
+    assert.equal(await Promise.race([waiting.then(() => "answered"), sleep(3000)]), undefined);
+    c.store.faults.offline = false;
+    const made = await waiting;
+    assert.ok(made.ok, JSON.stringify(made));
+    // A lost reply is asked about again, and the ticket is still there only once.
+    c.store.faults.loseReply = true;
+    const second = await c.ticket("ada", { title: "Lost reply" });
+    assert.ok(second.ok, JSON.stringify(second));
+    const list = (await until("the list", async () => (await c.page("ada", "/rptview?rn=1")).answer)).v.text;
+    assert.equal(list.match(/Lost reply/g).length, 1);
+  },
+
   async approvals(c) {
     const made = await c.order("ada");
     assert.ok(made.ok, JSON.stringify(made));
@@ -152,7 +279,7 @@ const scenarios = {
     assert.equal((await n.request("POST", path, good, text.replace("480000", "480001"))).status, 401);
     assert.equal((await n.request("POST", path, { ...good, "stack-command-id": "cmd_x" }, text)).status, 401);
     assert.equal((await n.request("GET", "/v1/cells/books/us/queries/books.orders", {})).status, 401);
-    assert.equal((await n.request("GET", "/v1/catalog", {})).json.length, 3);
+    assert.equal((await n.request("GET", "/v1/catalog", {})).json.length, 4);
 
     // Ending someone's access takes effect at once on this node, and soon on the other.
     const open = await c.order("ada");
@@ -426,6 +553,7 @@ await Promise.all(Object.entries(scenarios).filter(([n]) => !wanted.length || wa
     failed++;
     console.log(`FAIL  ${name}: ${e.stack}`);
     for (const n of Object.values(c?.nodes ?? {})) n.child.kill("SIGKILL");
+    if (c) letGo(c.dir);
   }
 }));
 process.exit(failed ? 1 : 0);

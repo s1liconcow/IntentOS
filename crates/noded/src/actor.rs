@@ -1,6 +1,7 @@
 //! One cell on this node: a writer thread that follows or owns it, and a reader thread.
 
 use crate::judge::{self, Caller};
+use crate::legacy::Program;
 use crate::{Node, lease};
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -27,6 +28,8 @@ pub enum Read {
     Query { caller: Caller, name: String, at_least: i64, fresh: bool, reply: oneshot::Sender<Answer<Value>> },
     Check { caller: Caller, cmd: Command, reply: oneshot::Sender<Answer<Value>> },
     History { caller: Caller, object: String, at_least: i64, reply: oneshot::Sender<Answer<Value>> },
+    /// A page of a wrapped app, by path and query.
+    Page { caller: Caller, target: String, reply: oneshot::Sender<Answer<Value>> },
     Digest { reply: oneshot::Sender<Answer<Value>> },
 }
 
@@ -45,6 +48,7 @@ pub struct Handle {
     pub id: &'static str,
     pub manifest: Arc<Manifest>,
     pub seen: Arc<Mutex<Seen>>,
+    program: Option<Arc<Program>>,
     writes: SyncSender<Write>,
     reads: SyncSender<Read>,
 }
@@ -55,6 +59,15 @@ impl Handle {
     }
     pub fn read(&self, r: Read) -> Answer<()> {
         self.reads.try_send(r).map_err(busy)
+    }
+    /// How the program behind a wrapped cell is doing on this node. Null for any other cell.
+    pub fn app(&self) -> Option<&'static str> {
+        self.program.as_ref().map(|p| match (p.quick(), p.arrived()) {
+            (Some(true), _) => "running",
+            (None, _) => "busy",
+            (_, true) => "stopped",
+            _ => "missing",
+        })
     }
     pub fn fresh(&self, node: &Node) -> bool {
         let term = self.seen.lock().unwrap().term;
@@ -80,6 +93,20 @@ pub struct Hooks<L> {
     pub chores: Box<dyn Fn(&Cell<L>) -> Vec<Command> + Send>,
     /// Whether the owner keeps checking that nobody has taken the next slot.
     pub probe: bool,
+    /// For a cell that keeps the ledger of a program outside the platform.
+    pub wrapped: Option<Wrapped<L>>,
+}
+
+/// Everything a cell needs in order to pass commands on to a program.
+pub struct Wrapped<L> {
+    pub program: Arc<Program>,
+    /// Sends an accepted command to the program, and returns the command that records what came of it.
+    #[allow(clippy::type_complexity)]
+    pub send: Box<dyn Fn(&Cell<L>, &Command) -> Command + Send>,
+    /// What came of a command, for whoever sent it.
+    pub outcome: fn(&stack_cell::Db, &str) -> Option<Value>,
+    /// Finds the item that a page is about.
+    pub find: fn(&L, &stack_cell::Db, &str) -> Result<String, Rejection>,
 }
 
 struct Actor<L> {
@@ -97,9 +124,10 @@ pub fn start<L: Logic + Clone + Send + 'static>(node: Arc<Node>, id: &'static st
     let (writes, inbox) = sync_channel(5000); // GW-2
     let (reads, questions) = sync_channel(5000);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let handle = Handle { id, manifest: manifest.clone(), seen: seen.clone(), writes, reads };
+    let handle = Handle { id, manifest: manifest.clone(), seen: seen.clone(), program: hooks.wrapped.as_ref().map(|w| w.program.clone()), writes, reads };
     let reader = (node.clone(), manifest.clone(), logic.clone(), seen.clone());
-    std::thread::spawn(move || read_loop(reader.0, id, reader.1, reader.2, reader.3, questions));
+    let pages = hooks.wrapped.as_ref().map(|w| (w.program.clone(), w.find));
+    std::thread::spawn(move || read_loop(reader.0, id, reader.1, reader.2, reader.3, pages, questions));
     let actor = Actor { node, id, manifest, logic, hooks, seen, writes: inbox, files: 0 };
     std::thread::spawn(move || actor.run());
     handle
@@ -113,6 +141,9 @@ impl<L: Logic + Clone> Actor<L> {
             // Each time round starts from an empty file, so nothing survives losing the cell.
             if let Err(e) = self.life() {
                 println!("{}: {e:#}; starting again from the log", self.id);
+            }
+            if let Some(w) = &self.hooks.wrapped {
+                w.program.stop();
             }
             let old = std::mem::take(&mut *self.seen.lock().unwrap());
             if let Some(f) = old.file {
@@ -238,7 +269,8 @@ impl<L: Logic + Clone> Actor<L> {
             match self.writes.recv_timeout(next_tick.saturating_duration_since(Instant::now())) {
                 Ok(first) => {
                     let batch = self.gather(first);
-                    if !self.commit(cell, batch)? {
+                    let kept = if self.hooks.wrapped.is_some() { self.pass_on(cell, batch)? } else { self.commit(cell, batch)? };
+                    if !kept {
                         return Ok(());
                     }
                 }
@@ -259,6 +291,41 @@ impl<L: Logic + Clone> Actor<L> {
             }
         }
         batch
+    }
+
+    /// Takes commands to a program one at a time: into the ledger, then to the program, then what came of
+    /// it into the ledger. Only then does the caller hear. Returns false if this node has lost the cell.
+    fn pass_on(&mut self, cell: &mut Cell<L>, batch: Vec<Write>) -> Result<bool> {
+        for w in batch {
+            let (program, outcome) = self.hooks.wrapped.as_ref().map(|h| (h.program.clone(), h.outcome)).expect("the caller checked");
+            // The same command again gets its first answer. The program never sees it twice.
+            let again = cell.has_run(&w.cmd.id);
+            if !again && !program.running() {
+                let _ = w.reply.send(Err(Rejection::new("starting", "the app is still starting")));
+                continue;
+            }
+            let Write { caller, cmd, reply } = w;
+            let (tell, mut heard) = oneshot::channel();
+            if !self.commit(cell, vec![Write { caller, cmd: cmd.clone(), reply: tell }])? {
+                let _ = reply.send(heard.try_recv().unwrap_or_else(|_| Err(not_owner(&None))));
+                return Ok(false);
+            }
+            let mut answer = heard.try_recv().unwrap_or_else(|_| Err(not_owner(&None)));
+            if let (Ok(_), false) = (&answer, again) {
+                let finish = (self.hooks.wrapped.as_ref().expect("still there").send)(cell, &cmd);
+                if !self.commit(cell, vec![Write { caller: Caller::Setup, cmd: finish, reply: oneshot::channel().0 }])? {
+                    // It was sent, and this node can't say how it ended. Asking again will find out.
+                    let _ = reply.send(Err(Rejection::new("unknown", "the app ran, but its outcome wasn't saved; send it again to find out")));
+                    return Ok(false);
+                }
+            }
+            if let Ok(receipt) = &mut answer {
+                receipt.outcome = outcome(&cell.db, &cmd.id);
+                receipt.slot = cell.last_slot;
+            }
+            let _ = reply.send(answer);
+        }
+        Ok(true)
     }
 
     /// Returns false if this node has lost the cell, or can't tell.
@@ -309,7 +376,11 @@ fn not_owner(owner: &Option<String>) -> Rejection {
     r
 }
 
-fn read_loop<L: Logic>(node: Arc<Node>, id: &'static str, manifest: Arc<Manifest>, mut logic: L, seen: Arc<Mutex<Seen>>, questions: Receiver<Read>) {
+#[allow(clippy::type_complexity)]
+fn read_loop<L: Logic>(
+    node: Arc<Node>, id: &'static str, manifest: Arc<Manifest>, mut logic: L, seen: Arc<Mutex<Seen>>,
+    pages: Option<(Arc<Program>, fn(&L, &stack_cell::Db, &str) -> Result<String, Rejection>)>, questions: Receiver<Read>,
+) {
     let mut open: Option<(PathBuf, stack_cell::Db, stack_cell::Guard)> = None;
     let mut last_digest: Option<(PathBuf, i64, String)> = None;
     for q in questions {
@@ -320,7 +391,7 @@ fn read_loop<L: Logic>(node: Arc<Node>, id: &'static str, manifest: Arc<Manifest
         let Some((file, db, guard)) = &open else {
             let r = Rejection::new("stale", "the cell isn't open yet");
             match q {
-                Read::Query { reply, .. } | Read::Check { reply, .. } | Read::History { reply, .. } => drop(reply.send(Err(r))),
+                Read::Query { reply, .. } | Read::Check { reply, .. } | Read::History { reply, .. } | Read::Page { reply, .. } => drop(reply.send(Err(r))),
                 Read::Digest { reply } => drop(reply.send(Err(r))),
             }
             continue;
@@ -349,6 +420,21 @@ fn read_loop<L: Logic>(node: Arc<Node>, id: &'static str, manifest: Arc<Manifest
                 } else {
                     judge::history(&node, &manifest, &caller, &object, db, guard, &mut logic)
                 };
+                let _ = reply.send(answer.map(|a| json!({ "slot": slot, "answer": a })));
+            }
+            Read::Page { caller, target, reply } => {
+                // Only the owner has the disk, and it might not know yet that it has lost it.
+                let fresh = || seen.lock().unwrap().term.is_some_and(|t| node.lease.term() == Some(t));
+                let answer = match &pages {
+                    None => Err(Rejection::new("not_found", "this app has no pages of its own")),
+                    Some(_) if !fresh() => Err(not_owner(&None)),
+                    Some((program, _)) if !program.running() => Err(Rejection::new("starting", "the app is still starting")),
+                    Some((program, find)) => judge::page(&node, &manifest, id, &caller, &target, db, guard, &mut logic, *find).and_then(|(account, path, query)| {
+                        let page = program.page(&account, &path, &query);
+                        page.map(|p| p.json()).map_err(|e| Rejection::new("app_failed", format!("{e:#}")))
+                    }),
+                };
+                let answer = if answer.is_ok() && !fresh() { Err(not_owner(&None)) } else { answer };
                 let _ = reply.send(answer.map(|a| json!({ "slot": slot, "answer": a })));
             }
             Read::Digest { reply } => {

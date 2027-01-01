@@ -1,0 +1,13 @@
+[package]
+name = "stack-wrap"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+stack-cell.workspace = true
+stack-log.workspace = true
+stack-policy.workspace = true
+stack-runtime.workspace = true

@@ -3,12 +3,19 @@
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+/** Whether this is a slot of a cell's log. The old app's disk keeps a log of its own, under volumes/. */
+export const isSlot = (key) => key.includes("/log/") && !key.startsWith(VOLUMES);
+const VOLUMES = "volumes/", AFTER = "volumes0"; // the next key after everything in volumes/
+
 /** Objects in memory. Used by tests, and where the browser has no IndexedDB. */
 export class MemoryObjects {
   #all = new Map();
   durable = false;
   async get(key) { return this.#all.get(key); }
   async list() { return [...this.#all.values()].sort((a, b) => (a.key < b.key ? -1 : 1)); }
+  /** Everything but the volumes, which would be a lot to read each time. */
+  async records() { return (await this.list()).filter((o) => !o.key.startsWith(VOLUMES)); }
+  async volumeKeys() { return [...this.#all.keys()].filter((k) => k.startsWith(VOLUMES)); }
   async clear() { this.#all.clear(); }
   /** Writes `object` if `allow(old)` is null; otherwise returns what `allow` returned. */
   async write(object, allow) {
@@ -42,6 +49,14 @@ export class SavedObjects {
   }
   get(key) { return this.#run("readonly", (s, done) => { s.get(key).onsuccess = (e) => done(e.target.result); }); }
   list() { return this.#run("readonly", (s, done) => { s.getAll().onsuccess = (e) => done(e.target.result); }); }
+  records() {
+    return this.#run("readonly", (s, done) => {
+      s.getAll(IDBKeyRange.upperBound(VOLUMES, true)).onsuccess = ({ target: { result: before } }) => {
+        s.getAll(IDBKeyRange.lowerBound(AFTER)).onsuccess = (e) => done([...before, ...e.target.result]);
+      };
+    });
+  }
+  volumeKeys() { return this.#run("readonly", (s, done) => { s.getAllKeys(IDBKeyRange.bound(VOLUMES, AFTER, false, true)).onsuccess = (e) => done(e.target.result); }); }
   clear() { return this.#run("readwrite", (s) => { s.clear(); }); }
   write(object, allow) {
     return this.#run("readwrite", (s, done) => {
@@ -70,7 +85,12 @@ export class ObjectStore {
     if (method === "GET") {
       const found = await this.objects.get(key);
       if (!found) return { status: 404, headers: {}, body: "<Error><Code>NoSuchKey</Code></Error>" };
-      return { status: 200, headers: { etag: found.etag, "last-modified": new Date(found.at).toUTCString() }, body: found.body };
+      const about = { etag: found.etag, "last-modified": new Date(found.at).toUTCString() };
+      const range = /^bytes=(\d+)-(\d*)$/.exec(headers.range ?? "");
+      if (!range) return { status: 200, headers: about, body: found.body };
+      const size = found.body.length, from = Number(range[1]), to = range[2] ? Math.min(Number(range[2]) + 1, size) : size;
+      if (from >= size || to <= from) return { status: 416, headers: { "content-range": `bytes */${size}` }, body: "" };
+      return { status: 206, headers: { ...about, "content-range": `bytes ${from}-${to - 1}/${size}` }, body: found.body.subarray(from, to) };
     }
     if (method !== "PUT") return { status: 405, headers: {}, body: "" };
     const create = headers["if-none-match"], match = headers["if-match"];
@@ -83,7 +103,7 @@ export class ObjectStore {
     });
     if (refused) return { status: refused, headers: {}, body: "<Error><Code>PreconditionFailed</Code></Error>" };
     this.changed(key);
-    if (f.loseReply && key.includes("/log/")) {
+    if (f.loseReply && isSlot(key)) {
       f.loseReply = false;
       this.changed(key);
       return null;

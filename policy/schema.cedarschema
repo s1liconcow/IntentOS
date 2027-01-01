@@ -18,6 +18,9 @@ entity Record = {
 // An artifact is judged as the channel it was made in, so whoever is in the channel can work on it.
 entity Channel = { open: Bool, teams: Set<Team>, people: Set<Person>, agents: Set<Agent> };
 
+// A ticket in the old service desk. The app doesn't judge anything; it's told who is asking, and believes it.
+entity Ticket = { reporter: Person, severity: String, status?: String };
+
 type Meter = { cap: Long, used: Long };
 entity Project = { cost_center: String, tokens: Meter, memory: Meter, compute: Meter, storage: Meter };
 
@@ -60,3 +63,10 @@ action view_project in [read] appliesTo { principal: [Person, Agent], resource: 
 action use_resource in [write] appliesTo { principal: [Person, Agent], resource: [Project], context: Session };
 action set_cap in [write] appliesTo { principal: [Person], resource: [Project], context: Session };
 action import in [write] appliesTo { principal: [Service], resource: [Cell], context: Session };
+
+action view_tickets in [read] appliesTo { principal: [Person, Agent], resource: [Cell], context: Session };
+action view_ticket in [read] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action file_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action change_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action close_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action record_outcome in [write] appliesTo { principal: [Service], resource: [Cell], context: Session };
