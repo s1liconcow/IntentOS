@@ -125,7 +125,7 @@ export const openWelcome = () => openWindow("welcome", { title: "Welcome to the 
   w.foot.append(el("span", {}, "People, companies and history here are made up."));
   return { body: el("div", { className: "body welcome" },
     el("h3", {}, "Your company's software, written by agents and held to one set of rules"),
-    el("p", {}, `This is ${COMPANY}, seen from the top. Every app on this desk is a page of description that an agent wrote. Identity, data and policy sit underneath, and no app can go round them.`), state,
+    el("p", {}, `This is ${COMPANY}, seen from the top. Nearly every app on this desk is a page of description that an agent wrote. Identity, data and policy sit underneath, and no app can go round them.`), state,
     el("ul", { className: "tries" },
       go("Watch an app being made", "Nadia needs one. The agents are drafting it in a thread, and you can change it.", () => { closeWindow("welcome"); openShop(); showChat(REQUESTS, P.messages.some((m) => m.id === "msg_storya00") ? "msg_storya00" : null); }),
       go("Ask your chief of staff", "Wren knows what's waiting for you and who's near their budget.", () => { closeWindow("welcome"); showChat(chanOf(helperOf(P.person))); }),
