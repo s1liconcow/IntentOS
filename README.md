@@ -67,7 +67,7 @@ Staged:
 | `web/origin.js` | The small icon that says who made something, and its history |
 | `web/os.js`, `web/office.js` | Windows, and the view |
 | `web/tour.js` | The walkthrough a first-time visitor gets. The Tour button replays it |
-| `landing` | The landing page. Plain files with no build step, separate from the desktop. Its publishing rules and chat lines are copied from `policy/live.cedar` and `web/story.js`, so change them together |
+| `landing` | The landing page. Plain files with no build step. `build.sh` copies them to `about`, which is where they are served. Its publishing rules and chat lines are copied from `policy/live.cedar` and `web/story.js`, so change them together |
 
 ## Tests
 

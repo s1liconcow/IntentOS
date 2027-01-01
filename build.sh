@@ -63,3 +63,5 @@ v="v-$(find . -type f ! -name index.html ! -name 404.html | sort | xargs sha256s
 mkdir "$v"
 for f in *; do case "$f" in index.html|404.html|v-*) ;; *) mv "$f" "$v/" ;; esac; done
 sed -i "s|\./style.css|./$v/style.css|; s|\./main.js|./$v/main.js|" index.html
+# The landing page, at /about.
+cp -r ../../landing about
