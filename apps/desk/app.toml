@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "desk"
-tables    = ["app", "record", "project", "meter", "channel", "message", "artifact", "block"]
+tables    = ["app", "record", "project", "meter", "channel", "message", "artifact", "block", "work", "step"]
 linger_ms = 20
 
 [objects.app]
@@ -60,6 +60,17 @@ object = "record"
 [commands."desk.move".body]
 record = { type = "string", min = 1, max = 80 }
 stage  = { type = "string", min = 1, max = 40 }
+
+# Runs the calculation the app's manifest names. The command carries the case and the component works out the
+# answer, so nobody can send in a result.
+[commands."desk.work"]
+action = "work_record"
+object = "record"
+[commands."desk.work".body]
+record = { type = "string", min = 1, max = 80 }
+base   = { type = "integer", min = 0, max = 1_000_000 }     # the version being changed; 0 starts the case
+input  = { type = "string", min = 2, max = 24000 }          # JSON, checked by the engine
+note   = { type = "string", min = 1, max = 400 }            # why, in the words of whoever did it
 
 [commands."desk.approve"]
 action = "approve_record"
@@ -148,6 +159,9 @@ suggestion = { type = "string", min = 0, max = 8000 }       # what you looked at
 [queries."desk.records"]
 rows   = true
 offers = ["desk.move", "desk.approve"]
+[queries."desk.cases"]
+rows   = true
+offers = ["desk.work"]
 [queries."desk.apps"]
 rows   = true
 offers = ["desk.publish_app"]

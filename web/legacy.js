@@ -27,7 +27,7 @@ function commandFor(all, path, fields) {
 const ticketAt = (path) => { const id = /^\/tkt(?:view|edit)(?:\/|\?name=)([0-9a-f]{6,})$/.exec(path)?.[1]; return id && P.tickets.find((t) => t.id.startsWith(`tkt_${id}`)); };
 const kb = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
 
-export const openTickets = () => openWindow(PLACE, { title: "Service desk", glyph: "ticket", accent: "#a8a294", wide: 2 }, (w) => {
+export const openTickets = () => openWindow(PLACE, { title: "Service desk", glyph: "ticket", accent: "#a8a294", space: "platform", wide: 2 }, (w) => {
   let at = HOME, past = [], shown = null, asked = 0, style = null, note = null;
   // No script of the app's ever runs: the frame doesn't allow any, and nothing in it can load from anywhere.
   const frame = el("iframe", { title: "The service desk's own page", sandbox: "allow-same-origin allow-forms" });

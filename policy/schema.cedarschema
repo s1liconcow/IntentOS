@@ -14,6 +14,8 @@ entity Record = {
   spends?: Bool,               // whether approving it draws on a budget; a deal brings money in
   budget_left?: Long,          // dollars its project has left, in minor units
   auto_total?: Long,           // what rules have already approved for its owner without a person
+  findings?: Long,             // problems the record's engine still finds
+  worked_by?: Person,          // whoever answers for the last change to it
 };
 // An artifact is judged as the channel it was made in, so whoever is in the channel can work on it.
 entity Channel = { open: Bool, teams: Set<Team>, people: Set<Person>, agents: Set<Agent> };
@@ -51,6 +53,7 @@ action publish_app in [write] appliesTo { principal: [Person, Agent], resource: 
 action view_record in [read] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action create_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action move_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action work_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action approve_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action auto_approve in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action view_channel in [read] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };

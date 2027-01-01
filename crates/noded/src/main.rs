@@ -47,12 +47,13 @@ struct Enroll {
     accounts: Value,
     #[serde(default)]
     agents: Vec<Value>,
-    /// What the `desk` cell starts with: apps, records and messages.
+    /// What the `desk` cell starts with: apps, records and messages, and then the cases its engines work out.
     #[serde(default)]
     desk: Value,
 }
 
 const OPEN_BOOKS: &str = "cmd_openbooksus";
+/// The first of them, and the rest have a number after it.
 const FILL_DESK: &str = "cmd_filldeskus";
 
 fn setup(id: String, name: &str, body: Value) -> Command {
@@ -106,10 +107,16 @@ fn main() -> Result<()> {
         while !ready.is_finished() {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
+        let parts = match enroll.desk.clone() {
+            Value::Array(parts) => parts,
+            whole => vec![whole],
+        };
+        let fill = parts.into_iter().enumerate()
+            .map(|(i, part)| setup(if i == 0 { FILL_DESK.into() } else { format!("{FILL_DESK}{i}") }, "desk.import", part)).collect();
         let cells = vec![
             start_org(&n, &enroll)?,
-            start_app(&n, "books/us", books, setup(OPEN_BOOKS.into(), "books.open_entity", json!({ "accounts": enroll.accounts }))),
-            start_app(&n, "desk/us", desk, setup(FILL_DESK.into(), "desk.import", enroll.desk)),
+            start_app(&n, "books/us", books, vec![setup(OPEN_BOOKS.into(), "books.open_entity", json!({ "accounts": enroll.accounts }))]),
+            start_app(&n, "desk/us", desk, fill),
             start_wrapped(&n, "legacy/tickets", tickets, program),
         ];
         let gateway = gateway::Gateway { cells, node: n.clone() };
@@ -155,17 +162,17 @@ fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
     Ok(actor::start(node.clone(), "org", manifest, Org::default(), hooks))
 }
 
-/// A cell that runs an app. `first` is the command that fills it, once.
-fn start_app(node: &Arc<Node>, id: &'static str, app: App, first: Command) -> actor::Handle {
+/// A cell that runs an app. `first` are the commands that fill it, once each.
+fn start_app(node: &Arc<Node>, id: &'static str, app: App, first: Vec<Command>) -> actor::Handle {
     let n = node.clone();
     let hooks = Hooks {
         changed: Box::new(|_: &Cell<App>| Ok(())),
         current: Box::new(|_| {}),
         chores: Box::new(move |cell| {
-            if n.directory().is_none() || cell.has_run(&first.id) {
+            if n.directory().is_none() {
                 return vec![];
             }
-            vec![first.clone()]
+            first.iter().filter(|c| !cell.has_run(&c.id)).cloned().collect()
         }),
         probe: false,
         wrapped: None,

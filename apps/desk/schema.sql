@@ -85,3 +85,25 @@ CREATE TABLE block (                         -- a paragraph, a slide, a row or a
   PRIMARY KEY (artifact_id, block_id),
   CHECK ((suggestion IS NULL) = (suggested_by IS NULL))
 ) STRICT, WITHOUT ROWID;
+
+CREATE TABLE work (                          -- a record that an engine works on
+  record_id TEXT PRIMARY KEY REFERENCES record (record_id),
+  engine    TEXT    NOT NULL,
+  version   INTEGER NOT NULL CHECK (version > 0),
+  input     TEXT    NOT NULL CHECK (json_valid(input)),   -- what people and agents change
+  output    TEXT    NOT NULL CHECK (json_valid(output)),  -- what the engine made of it
+  findings  INTEGER NOT NULL CHECK (findings >= 0),       -- while there are any, nobody can sign it off
+  worked_by TEXT    NOT NULL                 -- the person who answers for the last change
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE step (                          -- each thing that was tried, and what the engine said
+  record_id  TEXT    NOT NULL REFERENCES work (record_id),
+  n          INTEGER NOT NULL,               -- the version it made
+  actor      TEXT    NOT NULL,
+  acting_for TEXT,
+  done_at    INTEGER NOT NULL,
+  note       TEXT    NOT NULL,
+  said       TEXT    NOT NULL,
+  findings   INTEGER NOT NULL,
+  PRIMARY KEY (record_id, n)
+) STRICT, WITHOUT ROWID;
