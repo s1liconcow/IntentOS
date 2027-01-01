@@ -41,6 +41,9 @@ when { principal in Team::"it" && resource != principal };
 @id("cell.open") @kind("permission") @about("Setup fills an empty database once")
 permit (principal == Service::"service_setup", action in [Action::"open_entity", Action::"import"], resource is Cell);
 
+@id("legacy.outcome") @kind("permission") @about("Only the node itself says what became of a request to an old app")
+permit (principal == Service::"service_setup", action == Action::"record_outcome", resource is Cell);
+
 // Thin apps. None of these rules came with an app, and an app can't bring its own.
 
 @id("app.view") @kind("permission") @about("Everyone sees every app")
@@ -95,6 +98,20 @@ when { resource.amount <= principal.approval_limit && principal.approval_limit >
 @id("record.no_self_approval") @kind("permission") @about("Nobody approves their own record")
 forbid (principal is Person, action == Action::"approve_record", resource is Record)
 when { resource.owner == principal };
+
+// Cases that an engine works out. Anyone may try something. The engine says what's still wrong, and these rules read that.
+
+@id("work.run") @kind("permission") @about("You work on your own cases and your cost center's; the chief executive works on any")
+permit (principal is Person, action == Action::"work_record", resource is Record)
+when { resource.owner == principal || resource.cost_center == principal.cost_center || principal in Team::"exec" };
+
+@id("work.checked") @kind("spend") @about("Nothing is signed off while its own check still finds a problem")
+forbid (principal, action in [Action::"approve_record", Action::"auto_approve"], resource is Record)
+when { resource has findings && resource.findings > 0 };
+
+@id("work.second_look") @kind("permission") @about("Whoever made the last change to a case can't be the one who signs it off")
+forbid (principal is Person, action == Action::"approve_record", resource is Record)
+when { resource has worked_by && resource.worked_by == principal };
 
 // Approval by rule. With no permit here for a kind of record, a person always decides.
 
@@ -162,10 +179,39 @@ when { resource.people.contains(principal) };
 @id("channel.dm") @kind("permission") @about("Anyone can message a colleague")
 permit (principal is Person, action == Action::"open_dm", resource is Cell);
 
+// The old service desk. The app has no rule about who may close what. These are the platform's.
+
+@id("ticket.view") @kind("permission") @about("Everyone sees the service desk")
+permit (principal, action in [Action::"view_tickets", Action::"view_ticket"], resource);
+
+@id("ticket.file") @kind("permission") @about("Anyone can file a ticket, in their own name")
+permit (principal is Person, action == Action::"file_ticket", resource is Ticket)
+when { resource.reporter == principal };
+
+@id("ticket.change") @kind("permission") @about("IT and whoever reported a ticket can change it")
+permit (principal is Person, action == Action::"change_ticket", resource is Ticket)
+when { resource.reporter == principal || principal in Team::"it" };
+
+@id("ticket.close") @kind("permission") @about("IT closes tickets")
+permit (principal is Person, action == Action::"close_ticket", resource is Ticket)
+when { principal in Team::"it" };
+
+@id("ticket.close_exec") @kind("permission") @about("The chief executive can close a critical ticket")
+permit (principal is Person, action == Action::"close_ticket", resource is Ticket)
+when { principal in Team::"exec" && resource.severity == "Critical" };
+
+@id("ticket.not_your_own") @kind("permission") @about("Someone else has to change or close a critical ticket that you reported")
+forbid (principal, action in [Action::"change_ticket", Action::"close_ticket"], resource is Ticket)
+when { resource.severity == "Critical" && (principal == resource.reporter || (principal is Agent && principal.owner == resource.reporter)) };
+
+@id("agent.ticket") @kind("agent") @about("An agent can file a ticket for its person, but not change or close one")
+permit (principal is Agent, action == Action::"file_ticket", resource is Ticket)
+when { resource.reporter == principal.owner };
+
 // Agents. The person an agent acts for has to be allowed too, and so does its delegation (section 5.6).
 
 @id("agent.work") @kind("agent") @about("An agent works on its person's records")
-permit (principal is Agent, action in [Action::"view_record", Action::"create_record", Action::"move_record", Action::"auto_approve"], resource is Record)
+permit (principal is Agent, action in [Action::"view_record", Action::"create_record", Action::"move_record", Action::"work_record", Action::"auto_approve"], resource is Record)
 when { resource.owner == principal.owner };
 
 @id("agent.assists") @kind("agent") @about("Your own assistant sees what you see")

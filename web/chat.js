@@ -69,7 +69,7 @@ const signOf = (c, size = 16) => (c.kind === "direct" ? face(other(c), "tiny") :
 function aboutLine(c) {
   if (c.kind === "assistant") return `Your ${whois(helperIn(c)).title.toLowerCase()}. ${c.topic}.`;
   if (c.kind === "direct") return `${whois(other(c)).title}. Only the two of you can read this.`;
-  return `${c.topic}. ${c.kind === "open" ? "Open to everyone" : `Private to ${[...c.members.teams.map((t) => ({ eng: "Engineering", exec: "Victoria", finance: "Finance", people: "People", sales: "Sales" })[t]), ...(c.id === "chan_leadership" ? ["the heads of each team"] : [])].join(" and ")}`}.`;
+  return `${c.topic}. ${c.kind === "open" ? "Open to everyone" : `Private to ${[...c.members.teams.map((t) => ({ eng: "Engineering", exec: "Victoria", finance: "Finance", people: "People", sales: "Sales", marketing: "Marketing" })[t]), ...(c.id === "chan_leadership" ? ["the heads of each team"] : [])].join(" and ")}`}.`;
 }
 
 /** What a message points at: a record, an order, an app or an artifact, with whatever the reader may do about it. */

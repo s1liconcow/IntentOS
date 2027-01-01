@@ -1,4 +1,5 @@
 // The made-up company: its people, its agents, and what its shared desk starts with.
+import { CASES } from "./cases.js";
 import { DRAFTS, LIVE } from "./manifests.js";
 
 export const COMPANY = "Halden Rowe";
@@ -12,12 +13,14 @@ export const PEOPLE = [
   person("nadia", "Nadia Haddad", "Head of People", "people", "people", 20_000),
   person("tomas", "Tomas Varga", "Head of Sales", "sales", "sales", 250_000),
   person("lena", "Lena Brandt", "Account executive", "sales", "sales", 0),
+  person("imogen", "Imogen Ashby", "Head of Marketing", "marketing", "marketing", 75_000),
+  person("theo", "Theo Marsh", "Campaign manager", "marketing", "marketing", 0),
   person("sam", "Sam Idowu", "IT", "it", "it", 0),
 ];
 
-const reads = ["view_app", "view_channel", "view_record", "view_project", "view_policy"];
+const reads = ["view_app", "view_tickets", "view_ticket", "view_channel", "view_record", "view_project", "view_policy"];
 const works = [...reads, "post_message", "create_record", "move_record", "draft_app", "use_resource", "make_artifact", "suggest_edit"];
-const agent = (id, name, title, per_second, scope = works) => ({ id: `agent_${id}`, name, title, owner: "person_nadia", scope, per_second });
+const agent = (id, name, title, per_second, scope = works, owner = "nadia") => ({ id: `agent_${id}`, name, title, owner: `person_${owner}`, scope, per_second });
 const FLEET = [
   agent("atlas", "Atlas", "Coordinator", 8),
   agent("forge07", "forge-07", "Drafts apps", 6),
@@ -25,18 +28,27 @@ const FLEET = [
   agent("probe21", "probe-21", "Tries to break drafts", 4),
   agent("scribe12", "scribe-12", "Notes, summaries and slides", 6, [...reads, "post_message", "use_resource", "make_artifact", "suggest_edit"]),
 ];
+// One specialist in each department works its cases. It acts for one person there, and it can't add or approve anything.
+const tries = [...reads, "post_message", "use_resource", "work_record"];
+export const SPECIALISTS = {
+  platform: agent("tracer09", "tracer-09", "Hunts bugs, watches releases", 6, tries, "ada"),
+  people: agent("planner15", "planner-15", "Plans interviews and raises", 6, tries, "nadia"),
+  marketing: agent("quill22", "quill-22", "Checks copy, moves campaign money", 6, tries, "theo"),
+  finance: agent("ledger04", "ledger-04", "Matches the bank, watches the cash", 6, tries, "mei"),
+  sales: agent("broker18", "broker-18", "Prices deals", 6, tries, "lena"),
+};
 // Everyone has an assistant of their own. It acts for that person, and nobody else can read what they say to each other.
-const helps = [...reads, "post_message", "auto_approve", "use_resource", "make_artifact", "suggest_edit"];
-export const HELPERS = [["wren", "victoria"], ["pip", "ada"], ["fern", "grace"], ["otto", "ravi"], ["juno", "mei"], ["iris", "nadia"], ["rook", "tomas"], ["dot", "lena"], ["hex", "sam"]]
+const helps = [...reads, "post_message", "file_ticket", "auto_approve", "work_record", "use_resource", "make_artifact", "suggest_edit"];
+export const HELPERS = [["wren", "victoria"], ["pip", "ada"], ["fern", "grace"], ["otto", "ravi"], ["juno", "mei"], ["iris", "nadia"], ["rook", "tomas"], ["dot", "lena"], ["bee", "imogen"], ["sol", "theo"], ["hex", "sam"]]
   .map(([id, owner]) => ({ id: `agent_${id}`, name: id[0].toUpperCase() + id.slice(1), title: owner === "victoria" ? "Chief of staff" : "Assistant", owner: `person_${owner}`, scope: helps, per_second: 6, assists: true }));
-export const AGENTS = [...FLEET, ...HELPERS];
+export const AGENTS = [...FLEET, ...Object.values(SPECIALISTS), ...HELPERS];
 export const helperOf = (who) => HELPERS.find((h) => h.owner === who)?.id;
 
 export const ACCOUNTS = [
   { id: "9100", name: "Open commitments", book: "commitment", kind: "memo" },
   { id: "9900", name: "Reserve for commitments", book: "commitment", kind: "memo" },
 ];
-export const TEAMS = { exec: "Executive", platform: "Engineering", finance: "Finance", people: "People", sales: "Sales", it: "IT" };
+export const TEAMS = { exec: "Executive", platform: "Engineering", finance: "Finance", people: "People", marketing: "Marketing", sales: "Sales", it: "IT" };
 /** What the platform counts, in the units it counts in: cents, tokens, MB-hours, core-seconds and MB. */
 const project = (id, name, cost_center, app, dollars, tokens, memory, compute, storage, earns = 0) => {
   const meter = ([cap, used], unit) => ({ cap: Math.round(cap * unit), used: Math.round(used * unit) });
@@ -53,6 +65,9 @@ export const PROJECTS = [
   project("kits", "Starter kits", "people", "kits", [40_000, 9_600], [60, 11], [300, 42], [50, 9], [12, 3]),
   project("sales", "Sales general", "sales", null, [85_000, 52_800], [420, 268], [2_600, 1_450], [340, 188], [110, 71]),
   project("deals", "Deals", "sales", "crm", [0, 0], [160, 83], [700, 260], [90, 35], [36, 21], 1),
+  project("quotes", "Quotes", "sales", "quote", [0, 0], [120, 46], [500, 160], [70, 22], [24, 9], 1),
+  project("marketing", "Marketing general", "marketing", null, [95_000, 51_300], [300, 142], [1_500, 690], [210, 96], [140, 88]),
+  project("campaigns", "Campaigns", "marketing", "mix", [240_000, 118_000], [110, 37], [600, 190], [80, 27], [60, 21]),
   project("it", "IT general", "it", null, [55_000, 24_100], [200, 88], [3_200, 2_050], [420, 266], [180, 139]),
 ];
 
@@ -65,11 +80,12 @@ export const chanOf = (helper) => `chan_${helper.slice(6)}`;
 export const CHANNELS = [
   open("everyone", "everyone", "The whole company"),
   open("requests", "app-requests", "Ask for an app, and watch the agents make it"),
-  team("leadership", "leadership", "Victoria and the heads of each team", ["exec"], ["ravi", "mei", "nadia", "tomas"], ["wren", "juno"]),
-  team("engineering", "engineering", "Platform and search", ["eng", "exec"], [], ["otto"]),
-  team("finance", "finance", "Budgets, orders and the close", ["finance", "exec"], [], ["juno"]),
-  team("people", "people-team", "Hiring, leave and new starters", ["people", "exec"], [], ["atlas", "scribe12"]),
-  team("sales", "sales", "Deals and who's chasing them", ["sales", "exec"], [], ["rook"]),
+  team("leadership", "leadership", "Victoria and the heads of each team", ["exec"], ["ravi", "mei", "nadia", "tomas", "imogen"], ["wren", "juno"]),
+  team("engineering", "engineering", "Platform and search", ["eng", "exec"], [], ["otto", "tracer09"]),
+  team("finance", "finance", "Budgets, orders and the close", ["finance", "exec"], [], ["juno", "ledger04"]),
+  team("people", "people-team", "Hiring, leave and new starters", ["people", "exec"], [], ["atlas", "scribe12", "planner15"]),
+  team("sales", "sales", "Deals and who's chasing them", ["sales", "exec"], [], ["rook", "broker18"]),
+  team("marketing", "marketing", "Campaigns, and what we can say", ["marketing", "exec"], [], ["bee", "quill22"]),
   dm("victoria", "ravi"), dm("victoria", "mei"), dm("tomas", "lena"), dm("ada", "grace"),
   ...HELPERS.map((h) => ({ id: chanOf(h.id), name: h.name, topic: "Only the two of you can read this", kind: "assistant", members: members([], [h.owner.slice(7)], [h.id.slice(6)]) })),
 ];
@@ -157,6 +173,20 @@ export function desk() {
     task("Done", "Draft the incident log", "forge-07", "Incident log"),
     task("Done", "Check contract tracker against the rules", "warden-03", "Contract tracker"),
   ];
+  const works = [];
+  const bench = (app, kind, owner, stage, engine, title, fields, amount) => {
+    records.push(record(app, kind, owner, stage, title, fields, amount));
+    works.push({ id: records.at(-1).id, by: `person_${owner}`, input: CASES[engine] });
+  };
+  bench("app_hunt", "bug", "ada", "Open", "hunt", "Rail customers charged a late fee on their last free day", { what: "Rail customers charged a late fee on their last free day", severity: "Major" });
+  bench("app_release", "release", "ada", "Trying", "release", "Invoices, January release", { what: "Invoices, January release", service: "Invoices" });
+  bench("app_planner", "round", "nadia", "Planning", "planner", "Ines, Kwame and Yuki", { what: "Ines, Kwame and Yuki", from: day(((8 - new Date().getDay()) % 7 || 7) + 7) });
+  bench("app_pay", "review", "nadia", "Drafting", "pay", "Engineers and analysts", { what: "Engineers and analysts", from: day(30) });
+  bench("app_copy", "page", "theo", "Drafting", "copy", "Planner launch page", { what: "Planner launch page", where: "Website" });
+  bench("app_mix", "campaign", "theo", "Planning", "mix", "Planner launch, first month", { what: "Planner launch, first month", starts: day(18), total: CASES.mix.total * 100 }, CASES.mix.total * 100);
+  bench("app_match", "month", "mei", "Matching", "matching", "December", { what: "December", account: "Operating account" });
+  bench("app_cash", "forecast", "mei", "Working", "cash", "The next 13 weeks", { what: "The next 13 weeks", from: day(0) });
+  bench("app_quote", "quote", "lena", "Pricing", "quote", "Pell & Harrow, 34 sites", { company: "Pell & Harrow, 34 sites", contact: "Sofia Marchetti", value: 8_413_600 }, 8_413_600);
   const at = (minutesAgo) => (Date.now() - minutesAgo * 60_000) * 1000;
   // [minutes ago, channel, author, text, what it replies to, what it's about]
   const said = [
@@ -185,5 +215,6 @@ export function desk() {
   }));
   for (const h of HELPERS) messages.push({ id: `msg_hello${h.id.slice(6)}`, channel: chanOf(h.id), author: h.id, at: at(60), for: h.owner, thread: null, about: null,
     text: `Morning, ${PEOPLE.find((p) => p.id === h.owner).name.split(" ")[0]}. I look after what needs you. Ask me what's waiting, who's near their budget, or to clear whatever the rules can approve without you.` });
-  return { apps, projects: PROJECTS, records, channels: CHANNELS, artifacts: ARTIFACTS, messages };
+  // A command for everything, and then one for each case, because its engine has to work it out first.
+  return [{ apps, projects: PROJECTS, records, channels: CHANNELS, artifacts: ARTIFACTS, messages }, ...works.map((w) => ({ works: [w] }))];
 }

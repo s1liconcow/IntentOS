@@ -2,11 +2,13 @@ import { $, draw, el, face, icon, nameOf, whois } from "./ui.js";
 import { P, actAs, changed, ended, health, onChange, start, travel } from "./platform.js";
 import { PEOPLE } from "./seed.js";
 import { THEMES, paint } from "./office.js";
-import { closeWindow, focusWindow, minimize, openWindow, showView, tidy, whenWindowsChange, windows } from "./os.js";
+import { closeWindow, focusWindow, here, minimize, openWindow, room, showView, tidy, whenEntering, whenWindowsChange, windows } from "./os.js";
+import { SPACES, openBuilding, spaceNow, spaceOf, visit, waitingAt } from "./spaces.js";
 import { openEngine, openOrders, openShop, openWelcome } from "./windows.js";
 import { openResources } from "./resources.js";
 import { openRules } from "./graph.js";
 import { openArtifact } from "./artifacts.js";
+import { openTickets } from "./legacy.js";
 import { openApp } from "./thin.js";
 import { chat, drawChat, stepAside, toggleChat, unreadCount, wireChat } from "./chat.js";
 import { APP, story, tell, whenDrafted } from "./story.js";
@@ -20,11 +22,12 @@ function dress(name) {
   theme = name;
   try { localStorage.theme = name; } catch { /* no storage */ }
   document.documentElement.dataset.office = name;
-  paint($("view"), name);
+  view();
   top();
 }
+const view = () => paint($("view"), theme, spaceNow().floor);
 let painting;
-addEventListener("resize", () => { clearTimeout(painting); painting = setTimeout(() => paint($("view"), theme), 120); });
+addEventListener("resize", () => { clearTimeout(painting); painting = setTimeout(view, 120); });
 
 function top() {
   draw($("themes"), theme, () => Object.entries(THEMES).map(([id, t]) => el("button", { type: "button", title: t.name, data: { key: id }, aria: { label: t.name, pressed: String(id === theme) }, style: { "--a": t.sky[1], "--b": t.sky[3] }, onclick: () => dress(id) })));
@@ -38,22 +41,40 @@ const tick = () => { $("clock").textContent = new Date().toLocaleTimeString("en-
 setInterval(tick, 10_000);
 tick();
 
+// ---------- the lift
+
+function lift() {
+  const counts = SPACES.map((s) => waitingAt(s.id));
+  draw($("lift"), [room.at, counts], () => SPACES.map((s, i) => el("button", { type: "button", data: { key: s.id, floor: s.id }, title: `${s.name}, floor ${s.floor} (Alt+${i + 1})`, aria: { current: s.id === room.at ? "true" : null, label: `${s.name}, floor ${s.floor}${counts[i] ? `, ${counts[i]} waiting for you` : ""}` }, onclick: () => { stepAside(); closeWindow("welcome"); visit(s.id); } },
+    el("b", {}, String(s.floor)), el("span", {}, s.name), counts[i] > 0 && el("i", {}, String(counts[i])))));
+}
+whenEntering(() => {
+  view();
+  lift();
+  dock();
+  // The chat comes along if it was on another team's channel. Anything else stays open.
+  const to = spaceNow().channel;
+  if (SPACES.some((s) => s.channel === chat.channel) && !chat.thread && P.channels.some((c) => c.id === to)) Object.assign(chat, { channel: to, pane: "talk" });
+  changed();
+});
+addEventListener("keydown", (e) => { const s = e.altKey && !e.ctrlKey && !e.metaKey && SPACES[Number(e.code.replace("Digit", "")) - 1]; if (s && !touring()) { e.preventDefault(); visit(s.id); } });
+
 // ---------- the dock
 
 function dock() {
-  const live = P.apps.filter((a) => a.live);
+  const live = P.apps.filter((a) => a.live && spaceOf(a.live) === room.at);
   const items = [
+    room.at === "exec" && ["building", "Building", "view", "#e8925a", openBuilding], room.at === "finance" && ["orders", "Purchase orders", "receipt", "#d3a94f", () => openOrders()],
+    ...live.sort((a, b) => (a.id === APP) - (b.id === APP) || (b.id === spaceNow().lead) - (a.id === spaceNow().lead) || b.live.kinds.some((k) => k.engine) - a.live.kinds.some((k) => k.engine)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id)]),
+    room.at === "platform" && ["tickets", "Service desk", "ticket", "#a8a294", openTickets],
+    null,
     ["shop", "App store", "store", "#c98ad0", openShop, P.apps.filter((a) => a.live_version !== a.draft_version).length], ["artifacts", "Artifacts", "doc", "#86b36b", () => openArtifact(), P.artifacts.reduce((n, a) => n + a.blocks.filter((b) => b.suggestion != null).length, 0)],
     ["pulse", "Resources", "chart", "#7fb2c9", openResources], ["rules", "Policy", "rules", "#7f9fe0", () => openRules()],
-    null,
-    ["orders", "Purchase orders", "receipt", "#d3a94f", () => openOrders()],
-    ...live.sort((a, b) => (a.id === APP) - (b.id === APP)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id)]),
-    null,
     ["engine", "Engine room", "engine", "#9aa7b5", openEngine],
-  ];
-  draw($("dock"), [items.map((i) => i?.filter((x) => typeof x !== "function")), [...windows.values()].map((w) => [w.id, w.min, w.node.classList.contains("front")])], () => items.map((i) => {
+  ].filter((i) => i !== false);
+  draw($("dock"), [items.map((i) => i?.filter((x) => typeof x !== "function")), here().map((w) => [w.id, w.min, w.node.classList.contains("front")])], () => items.map((i) => {
     if (!i) return el("hr");
-    const [id, name, glyph, accent, go, count] = i, w = windows.get(id);
+    const [id, name, glyph, accent, go, count] = i, w = here().find((x) => x.id === id);
     return el("button", { type: "button", className: w ? "open" : "", style: { "--app": accent }, data: { key: id, app: id }, aria: { label: name }, onclick: () => {
       stepAside();
       closeWindow("welcome");
@@ -71,9 +92,10 @@ whenWindowsChange(() => queueMicrotask(dock));
 onChange(() => {
   top();
   drawChat();
+  lift();
   dock();
   drawTour();
-  for (const w of windows.values()) if (!w.min) w.update?.();
+  for (const w of here()) if (!w.min) w.update?.();
 });
 $("show-view").onclick = showView;
 $("tidy").onclick = tidy;
@@ -82,7 +104,7 @@ $("home").onclick = openWelcome;
 $("chat-toggle").onclick = toggleChat;
 wireChat();
 // The first draft opens by itself, once, if there's room beside the chat.
-whenDrafted(() => { if (!touring() && !windows.has(`${APP}:draft`) && innerWidth >= 1100) { const front = [...windows.values()].find((w) => w.node.classList.contains("front")); openApp(APP, true); if (front) focusWindow(front.id); } });
+whenDrafted(() => { if (!touring() && !windows.has(`${APP}:draft`) && innerWidth >= 1100) { const front = here().find((w) => w.node.classList.contains("front")); openApp(APP, true); if (front) focusWindow(front.id); } });
 
 try { delete sessionStorage.retried; } catch { /* no storage */ }
 dress(theme);
@@ -92,4 +114,4 @@ changed();
 start().then(tell).catch((e) => { P.failed = e.message; changed(); });
 
 // For tests/page.mjs.
-window.desk = { P, story, tour, chat, windows, openWindow, whois };
+window.desk = { P, story, tour, chat, windows, openWindow, whois, visit, spaceOf };

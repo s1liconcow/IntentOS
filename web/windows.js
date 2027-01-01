@@ -1,8 +1,9 @@
 // The windows that aren't generated apps: orders, the app store, the numbers, the engine room, the welcome.
 import { cents, clock, draw, el, face, icon, money, nameOf, whois } from "./ui.js";
-import { BOOKS, CELLS, DESK, ORG, P, canPower, changed, eraseAll, events, health, power, run, say } from "./platform.js";
+import { BOOKS, CELLS, DESK, ORG, P, TICKETS, canPower, changed, eraseAll, events, health, power, run, say } from "./platform.js";
 import { commandButton, inspect, receiptOf, sheet } from "./parts.js";
 import { openApp } from "./thin.js";
+import { openTickets } from "./legacy.js";
 import { closeWindow, openWindow } from "./os.js";
 import { COMPANY } from "./seed.js";
 import { REQUESTS, chanOf, helperOf, publishButton, showChat } from "./chat.js";
@@ -10,11 +11,12 @@ import { origin } from "./origin.js";
 import { openResources } from "./resources.js";
 import { openRules } from "./graph.js";
 import { openArtifact } from "./artifacts.js";
+import { SPACES, openBuilding, spaceOf, visit } from "./spaces.js";
 
 // ---------- purchase orders: the one app here with its own component, for the ledger
 
 export function openOrders(fill) {
-  const w = openWindow("orders", { title: "Purchase orders", glyph: "receipt", accent: "#d3a94f", wide: 1 }, (w) => {
+  const w = openWindow("orders", { title: "Purchase orders", glyph: "receipt", accent: "#d3a94f", wide: 1, space: "finance" }, (w) => {
     const field = (id, label, more) => el("label", { className: "field" }, el("span", {}, label), el("input", { id: `po-${id}`, required: true, maxLength: 120, ...more }));
     const error = el("p", { className: "error", aria: { role: "alert" } });
     const get = (id) => form.querySelector(`#po-${id}`);
@@ -73,10 +75,10 @@ export const openShop = () => openWindow("shop", { title: "App store", glyph: "s
         el("div", { className: "tiles" }, ...waiting.map((a) => tile(a.draft, origin(a.id, a.drafted_by, { what: a.draft.name }), `Draft ${a.draft_version}, by ${nameOf(a.drafted_by)} for ${nameOf(a.owner)}`,
           publishButton(a, "shop"),
           el("button", { type: "button", data: { key: `prev-${a.id}` }, onclick: () => openApp(a.id, true) }, "Preview"), look(a, true)))),
-        el("h3", {}, "In use"),
-        el("div", { className: "tiles" },
-          tile({ name: "Purchase orders", tagline: "Ask, approve, and post the commitment", icon: "receipt", accent: "#d3a94f" }, null, "Built by the finance team, with a ledger behind it", el("button", { type: "button", className: "primary", data: { key: "open-po" }, onclick: () => openOrders() }, "Open")),
-          ...live.map((a) => tile(a.live, origin(a.id, a.drafted_by, { what: a.live.name }), `Version ${a.live_version}, published by ${nameOf(a.published_by)}`, el("button", { type: "button", className: "primary", data: { key: `open-${a.id}` }, onclick: () => openApp(a.id) }, "Open"), look(a, false)))),
+        ...SPACES.map((s) => [el("h3", { className: "storey" }, el("b", {}, String(s.floor)), ` ${s.name}`), el("div", { className: "tiles" },
+          s.id === "finance" && tile({ name: "Purchase orders", tagline: "Ask, approve, and post the commitment", icon: "receipt", accent: "#d3a94f" }, null, "Built by the finance team, with a ledger behind it", el("button", { type: "button", className: "primary", data: { key: "open-po" }, onclick: () => openOrders() }, "Open")),
+          s.id === "platform" && tile({ name: "Service desk", tagline: "A program from 2014, unchanged, behind the same rules", icon: "ticket", accent: "#a8a294" }, null, "Moved in from an old server, disk and all", el("button", { type: "button", className: "primary", data: { key: "open-tickets" }, onclick: () => openTickets() }, "Open")),
+          ...live.filter((a) => spaceOf(a.live) === s.id).map((a) => tile(a.live, origin(a.id, a.drafted_by, { what: a.live.name }), `Version ${a.live_version}, published by ${nameOf(a.published_by)}`, el("button", { type: "button", className: "primary", data: { key: `open-${a.id}` }, onclick: () => openApp(a.id) }, "Open"), look(a, false))))]),
         el("p", { className: "soft" }, "Want something that isn't here? Ask for it in ", el("button", { type: "button", className: "code", onclick: () => showChat(REQUESTS) }, "#app-requests"), "."),
       ];
     });
@@ -98,7 +100,7 @@ export const openEngine = () => openWindow("engine", { title: "Engine room", gly
   update() {
     receiptOf(w);
     draw(nodes, [canPower(), P.nodes.map((n) => [n.state, n.failed, CELLS.map((c) => { const x = n.cell(c); return x && [x.owning, x.fresh, x.slot, x.copy?.slot, x.copy?.digest]; })])], () => P.nodes.map((n) => {
-      const other = P.nodes.find((o) => o !== n), name = { [ORG]: "Identity and rules", [BOOKS]: "Ledger", [DESK]: "Apps and chat" };
+      const other = P.nodes.find((o) => o !== n), name = { [ORG]: "Identity and rules", [BOOKS]: "Ledger", [DESK]: "Apps and chat", [TICKETS]: "Service desk" };
       const button = (key, label, go) => el("button", { type: "button", disabled: !canPower(), data: { key: `${n.id}-${key}` }, onclick: go }, label);
       const same = CELLS.map((c) => [n.cell(c)?.copy, other.cell(c)?.copy]).filter(([a, b]) => a?.digest && b?.digest && a.slot === b.slot);
       return el("section", { className: `node ${n.state}`, id: n.id, aria: { label: n.name } }, el("h4", {}, n.name, el("span", {}, { off: "Off", booting: "Booting", running: "Running", frozen: "Frozen" }[n.state])),
@@ -123,18 +125,20 @@ export const openWelcome = () => openWindow("welcome", { title: "Welcome to the 
   w.foot.append(el("span", {}, "People, companies and history here are made up."));
   return { body: el("div", { className: "body welcome" },
     el("h3", {}, "Your company's software, written by agents and held to one set of rules"),
-    el("p", {}, `This is ${COMPANY}, seen from the top. Every app on this desk is a page of description that an agent wrote. Identity, data and policy sit underneath, and no app can go round them.`), state,
+    el("p", {}, `This is ${COMPANY}, seen from the top. Each department has a floor with apps of its own, and the lift is on the left. Nearly every app is a page of description that an agent wrote. Identity, data, policy and the engines that check the work sit underneath, and no app can go round them.`), state,
     el("ul", { className: "tries" },
+      go("Put the departments to work", "Nine cases across five floors. Hand them to the agents, then sign off what holds up.", () => { closeWindow("welcome"); openBuilding(); }),
+      go("Go down to Engineering", "Hunt a bug through 22 builds, then let the fixed one out a step at a time.", () => { closeWindow("welcome"); visit("platform"); }),
       go("Watch an app being made", "Nadia needs one. The agents are drafting it in a thread, and you can change it.", () => { closeWindow("welcome"); openShop(); showChat(REQUESTS, P.messages.some((m) => m.id === "msg_storya00") ? "msg_storya00" : null); }),
       go("Ask your chief of staff", "Wren knows what's waiting for you and who's near their budget.", () => { closeWindow("welcome"); showChat(chanOf(helperOf(P.person))); }),
       go("Sign off a deal", "See every rule that bears on it first. Then act as Lena and try the same.", () => { closeWindow("welcome"); openApp("app_crm"); }),
       go("Follow the money", "Dollars, tokens, memory, compute and storage, by team or by project.", () => { closeWindow("welcome"); openResources(); }),
-      go("Explore the rules", "Who may do what, how often, from where and up to how much.", () => { closeWindow("welcome"); openRules(); }),
+      go("Run something old", "A help desk program from 2014 that has never heard of any of this, held to the same rules.", () => { closeWindow("welcome"); openTickets(); }),
       go("Write something together", "A document, a deck, a sheet and a dashboard that agents suggest changes to.", () => { closeWindow("welcome"); openArtifact("art_onboarding"); })),
     el("button", { type: "button", className: "quiet again", onclick: () => document.getElementById("tour-again").click() }, "Take the tour"),
     el("details", {}, el("summary", {}, "What's real and what's staged"),
-      el("p", {}, "Real: two Linux kernels running the Rust nodes, SQLite, the Cedar rules, signed requests for every person and agent, the thin apps, the artifacts, and the hash-chained log. The nodes enforce the private channels, budgets, rates, places and approval by rule, and every history comes from the log."),
-      el("p", {}, "Staged: the agents and colleagues follow a script, and no AI model is called, so an agent's token use is a made-up number charged to a real budget. The day-by-day charts are invented, and budgets don't start again each month. Storage is this browser. Picking a person stands in for signing in, and picking a place stands in for knowing where they are."),
+      el("p", {}, "Real: the departments' engines, which are Rust programs that search builds, match a bank statement, fit a calendar or play a forecast hundreds of times, and say what's still wrong. An agent's moves are judged by those, not by a script. Also two Linux kernels running the Rust nodes, SQLite, the Cedar rules, signed requests for every person and agent, the thin apps, the artifacts, and the hash-chained log. The nodes enforce the private channels, budgets, rates, places and approval by rule, and every history comes from the log. The service desk is Fossil 1.27 exactly as Ubuntu shipped it in April 2014, and its disk is a block device whose every write is an object in storage."),
+      el("p", {}, "Staged: no AI model is called. Colleagues and the agents in the chat follow a script, and a department's agent follows a short method that reads what the engine found and picks what to try next. Its cases are invented, including the traffic in Release watch, and nothing is sent, paid or deployed. An agent's token use is a made-up number charged to a real budget. The day-by-day charts are invented, and budgets don't start again each month. Storage is this browser. Picking a person stands in for signing in, and picking a place stands in for knowing where they are."),
       el("p", {}, "The kernel is ", el("a", { href: "https://github.com/pithings/unkernel" }, "unkernel"), " (MIT and GPL-2.0), a build of Linux for WebAssembly."))),
   update() {
     draw(state, [P.ready, health(), P.boot.got], () => P.ready ? el("p", {}, el("span", { className: "dot good" }), ` ${health()}. Two nodes are serving this desk.`) : P.failed ? el("p", { className: "error" }, P.failed) : [el("progress", { max: 1, value: P.boot.total ? P.boot.got / P.boot.total : 0 }), el("p", {}, health())]);

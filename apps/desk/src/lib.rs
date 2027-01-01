@@ -44,6 +44,8 @@ const APP: &str = "id owner drafted_by draft_version draft live_version live pub
 const APPS: &str = "SELECT app_id, owner, drafted_by, draft_version, draft, live_version, live, published_by FROM app";
 const RECORD: &str = "id app kind title owner cost_center amount stage fields approved_by made_by";
 const RECORDS: &str = "SELECT record_id, app_id, kind, title, owner, cost_center, amount, stage, fields, approved_by, made_by FROM record";
+const WORK: &str = "id engine version input output findings app kind";
+const WORKS: &str = "SELECT record_id, engine, version, input, output, findings, app_id, kind FROM work JOIN record USING (record_id)";
 const CHANNEL: &str = "id name topic kind members";
 const CHANNELS: &str = "SELECT channel_id, name, topic, kind, members FROM channel";
 const PROJECT: &str = "id name cost_center app earns";
@@ -112,9 +114,14 @@ fn payer<'a>(list: &'a [Json], record: &Json) -> Option<&'a Json> {
 
 /// Records as policy sees them, with what their project has left and what rules have approved for their owner.
 fn judged(records: &mut [Json]) -> Result<(), Rejection> {
+    let worked = rows("SELECT record_id, findings, worked_by FROM work", &[], "id findings by")?;
     let (list, totals) = (projects()?, rows("SELECT owner, sum(amount) FROM record WHERE approved_by = 'policy' GROUP BY owner", &[], "owner total")?);
     for r in records {
         let mut attrs = json!({ "app": r["app"], "owner": entity("Person", &r["owner"]), "cost_center": r["cost_center"], "amount": r["amount"] });
+        if let Some(w) = worked.iter().find(|w| w["id"] == r["id"]) {
+            attrs["findings"] = w["findings"].clone();
+            attrs["worked_by"] = entity("Person", &w["by"]);
+        }
         if let Some(p) = payer(&list, r).filter(|_| r["amount"] != 0) {
             let spends = p["earns"] == 0;
             attrs["spends"] = json!(spends);
@@ -142,6 +149,36 @@ fn in_channels(mut list: Vec<Json>) -> Result<Vec<Json>, Rejection> {
         row["resource"] = known.iter().find(|(id, _)| *id == row["channel"]).map(|(_, r)| r.clone()).unwrap_or_default();
     }
     Ok(list)
+}
+
+/// Runs a record's engine on a case. The engine is the only thing that writes an answer, and the answer
+/// goes in the log, so a node that replays it later doesn't have to work it out again.
+fn worked_out(r: &Json, input: &Json, base: i64, note: &str) -> Result<Json, Rejection> {
+    let m = live(str_of(r, "app")?)?;
+    let kind = m.kind(str_of(r, "kind")?).map_err(broken)?;
+    let engine = kind.engine.as_deref().ok_or_else(|| no("rejected", "there's nothing to work out here"))?;
+    if !kind.signs_off(str_of(r, "stage")?) {
+        return Err(no("rejected", "this has been signed off, so it can't change now"));
+    }
+    let before = rows("SELECT version, input, output FROM work WHERE record_id = ?", &[text(str_of(r, "id")?)], "version input output")?.pop();
+    let version = before.as_ref().and_then(|b| b["version"].as_i64()).unwrap_or(0);
+    if version != base {
+        return Err(no("rejected", "someone changed this while you were working on it"));
+    }
+    let kept = |k: &str| before.as_ref().and_then(|b| serde_json::from_str::<Json>(b[k].as_str()?).ok());
+    if let Some(old) = kept("input") {
+        stack_engines::same_evidence(engine, &old, input).map_err(|e| no("rejected", e))?;
+    }
+    let last = kept("output").unwrap_or(Json::Null);
+    let done = stack_engines::run(engine, input, &last).map_err(|e| no("rejected", e))?;
+    let mut p = json!({ "id": r["id"], "engine": engine, "version": version + 1, "input": input, "output": done.output, "findings": done.findings, "said": done.said, "note": note });
+    if let (Some(n), Some(field)) = (done.amount, &kind.amount) {
+        let mut fields: Json = serde_json::from_str(str_of(r, "fields")?).map_err(broken)?;
+        fields[field] = json!(n);
+        p["amount"] = json!(n);
+        p["fields"] = fields;
+    }
+    Ok(p)
 }
 
 const RESOURCES: [&str; 5] = ["dollars", "tokens", "memory", "compute", "storage"];
@@ -204,7 +241,21 @@ impl Guest for Desk {
                         events.push(event(kind, str_of(r, "id")?, r.clone()));
                     }
                 }
+                for w in body["works"].as_array().into_iter().flatten() {
+                    let (id, by) = (str_of(w, "id")?, str_of(w, "by")?);
+                    let mut p = worked_out(&record(id)?, &w["input"], 0, "This is where it started")?;
+                    p["by"] = json!(by);
+                    events.push(event("desk.work_run", id, p));
+                }
                 Ok(events)
+            }
+            "desk.work" => {
+                let id = str_of(&body, "record")?;
+                let input: Json = serde_json::from_str(str_of(&body, "input")?).map_err(broken)?;
+                let mut p = worked_out(&record(id)?, &input, body["base"].as_i64().unwrap_or(-1), str_of(&body, "note")?)?;
+                p["by"] = json!(person);
+                p["for"] = json!(cmd.on_behalf_of);
+                Ok(vec![event("desk.work_run", id, p)])
             }
             "desk.draft_app" => {
                 let id = str_of(&body, "app")?;
@@ -253,7 +304,12 @@ impl Guest for Desk {
                 let r = record(id)?;
                 let (from, to) = (str_of(&r, "stage")?, str_of(&body, "stage")?);
                 let approving = name != "desk.move";
-                live(str_of(&r, "app")?)?.kind(str_of(&r, "kind")?).and_then(|k| k.step(from, to, approving)).map_err(broken)?;
+                let m = live(str_of(&r, "app")?)?;
+                let kind = m.kind(str_of(&r, "kind")?).map_err(broken)?;
+                kind.step(from, to, approving).map_err(broken)?;
+                if approving && kind.engine.is_some() && view::query("SELECT 1 FROM work WHERE record_id = ?", &[text(id)]).map_err(broken)?.is_empty() {
+                    return Err(no("rejected", "nobody has worked on this yet, so there's nothing to sign off"));
+                }
                 let mut p = json!({ "id": id, "app": r["app"], "title": r["title"], "from": from, "to": to });
                 let what = match name {
                     "desk.approve" => "desk.record_approved",
@@ -380,6 +436,20 @@ impl Guest for Desk {
                     tables::execute("UPDATE meter SET used = used + ? WHERE project_id = ? AND resource = 'dollars'", &[n("amount"), s("project")])?;
                 }
             }
+            "desk.work_run" => {
+                let v = [s("id"), s("engine"), n("version"), text(p["input"].to_string()), text(p["output"].to_string()), n("findings"), s("by")];
+                tables::execute(
+                    "INSERT INTO work VALUES (?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT (record_id) DO UPDATE SET version = excluded.version, input = excluded.input, output = excluded.output,
+                       findings = excluded.findings, worked_by = excluded.worked_by",
+                    &v,
+                )?;
+                let v = [s("id"), n("version"), text(&ev.actor), s("for"), Value::Integer(ev.recorded_at), s("note"), s("said"), n("findings")];
+                tables::execute("INSERT INTO step VALUES (?, ?, ?, ?, ?, ?, ?, ?)", &v)?;
+                if p["amount"].is_i64() {
+                    tables::execute("UPDATE record SET amount = ?, fields = ? WHERE record_id = ?", &[n("amount"), text(p["fields"].to_string()), s("id")])?;
+                }
+            }
             "desk.project_imported" => {
                 let v = [s("id"), s("name"), s("cost_center"), s("app"), n("earns")];
                 tables::execute("INSERT INTO project VALUES (?, ?, ?, ?, ?)", &v)?;
@@ -466,6 +536,18 @@ impl Guest for Desk {
             "desk.records" => {
                 let mut list = rows(&format!("{RECORDS} ORDER BY record_id LIMIT 200"), &[], RECORD)?;
                 judged(&mut list)?;
+                json!(list)
+            }
+            "desk.cases" => {
+                let mut list = rows(&format!("{WORKS} ORDER BY record_id LIMIT 60"), &[], WORK)?;
+                let mut recs = rows(RECORDS, &[], RECORD)?;
+                recs.retain(|r| list.iter().any(|w| w["id"] == r["id"]));
+                judged(&mut recs)?;
+                for w in &mut list {
+                    w["resource"] = recs.iter().find(|r| r["id"] == w["id"]).map(|r| r["resource"].clone()).unwrap_or_default();
+                    let sql = "SELECT n, actor, acting_for, done_at, note, said, findings FROM step WHERE record_id = ? ORDER BY n DESC LIMIT 24";
+                    w["steps"] = json!(rows(sql, &[text(str_of(w, "id")?)], "n actor for at note said findings")?);
+                }
                 json!(list)
             }
             "desk.projects" => described(projects()?),

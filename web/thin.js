@@ -6,8 +6,10 @@ import { origin } from "./origin.js";
 import { arrange } from "./assist.js";
 import { closeWindow, openWindow, retitle } from "./os.js";
 import { publishButton } from "./chat.js";
+import { spaceOf } from "./spaces.js";
 import { openOrders } from "./windows.js";
 import { commandButton, inspect, receiptOf } from "./parts.js";
+import { bench, benchKey, choose } from "./benches.js";
 
 const formState = new Map(); // what someone is typing, by app, so that a new draft doesn't lose it
 
@@ -15,7 +17,7 @@ export function openApp(id, preview = false) {
   const a = appOf(id), m = (preview ? a?.draft : a?.live) ?? a?.draft;
   if (!m) return;
   const key = preview ? `${id}:draft` : id;
-  return openWindow(key, { title: m.name, glyph: m.icon, accent: m.accent, wide: 1 }, (w) => {
+  return openWindow(key, { title: m.name, glyph: m.icon, accent: m.accent, wide: 1, space: preview ? null : spaceOf(m) }, (w) => {
     const banner = el("div", { className: "banner" }), tabs = el("div", { className: "tabs", aria: { role: "tablist" } }), content = el("div", { className: "content" });
     const state = { view: 0, adding: false, before: null };
     w.tools.append(el("button", { type: "button", className: "wbtn text", onclick: () => inspect(id, preview) }, "Look inside"));
@@ -48,7 +50,7 @@ function update(w, id, preview, state, box) {
   ]);
   const rows = P.records.filter((r) => r.app === id && r.kind === view.kind);
   const waiting = [...P.pending.values()].filter((p) => p.place === id);
-  draw(box.content, [view, kind, rows, adding, isDraft, waiting, P.person, view.type === "directory" && P.principals, a.version, m.links], () => [
+  draw(box.content, [view, kind, rows, adding, isDraft, waiting, P.person, view.type === "directory" && P.principals, a.version, m.links, view.type === "bench" && benchKey(id)], () => [
     adding && kind && form(id, kind, m, isDraft, state, again),
     ...waiting.map((p) => el("p", { className: "waiting", aria: { role: "status" } }, el("b", {}, p.what), ` ${p.why}`)),
     !(isDraft && !rows.length) && LOOKS[view.type](rows, kind, m, id),
@@ -57,6 +59,9 @@ function update(w, id, preview, state, box) {
 }
 
 // ---------- the form
+
+/** An engine works out its own amount, so nobody's asked for it. */
+const asked = (kind) => kind.fields.filter((f) => !kind.engine || f.id !== kind.amount);
 
 function form(id, kind, m, isDraft, state, again) {
   const typed = formState.get(id) ?? {}, before = state.before;
@@ -76,7 +81,7 @@ function form(id, kind, m, isDraft, state, again) {
   const submit = async (e) => {
     e.preventDefault();
     const fields = {};
-    for (const f of kind.fields) {
+    for (const f of asked(kind)) {
       const v = (typed[f.id] ?? "").trim();
       if (!v) continue;
       fields[f.id] = f.type === "money" ? cents(v) : f.type === "number" ? Number(v) : v;
@@ -85,15 +90,17 @@ function form(id, kind, m, isDraft, state, again) {
     if (isDraft) { error.textContent = "This is a draft. Once someone publishes it, this button will work."; return; }
     state.adding = false;
     again();
-    const body = { app: id, kind: kind.id, cost_center: whois(P.person).cost_center, amount: kind.amount ? fields[kind.amount] : 0, fields: JSON.stringify(fields) };
+    const body = { app: id, kind: kind.id, cost_center: whois(P.person).cost_center, amount: kind.amount ? fields[kind.amount] ??= 0 : 0, fields: JSON.stringify(fields) };
     const r = await run(DESK, "desk.create", body, { what: `Add ${nameOf(fields[kind.title])}`, place: id });
     if (!r.ok) return;
     formState.delete(id);
+    choose(id, `rec_${r.id.slice(4)}`);
+    if (kind.engine) return;
     // If the first thing it needs is approval, their assistant takes it from here.
     const first = kind.steps?.find((s) => s.approve && s.from === kind.stages[0]);
     if (first) arrange(`rec_${r.id.slice(4)}`, first.to, r.receipt.as);
   };
-  return el("form", { className: "form", onsubmit: submit }, ...kind.fields.map(field), el("div", { className: "send" }, el("button", { className: "primary" }, `Add ${kind.name.toLowerCase()}`), error));
+  return el("form", { className: "form", onsubmit: submit }, ...asked(kind).map(field), el("div", { className: "send" }, el("button", { className: "primary" }, `Add ${kind.name.toLowerCase()}`), error));
 }
 
 // ---------- the ways of looking
@@ -124,6 +131,7 @@ function card(r, kind, m, id) {
 const nothing = (kind) => el("p", { className: "empty" }, `${nameOf(P.person)} can't see any ${kind.name.toLowerCase()} records here. ${kind.amount ? "Try acting as someone else, or add one." : "Add one, or try acting as someone else."}`);
 
 const LOOKS = {
+  bench: (rows, kind, m, id) => bench(rows, kind, m, id, { steps, origin, nothing }),
   board(rows, kind, m, id) {
     if (!rows.length) return nothing(kind);
     return el("div", { className: "board" }, ...kind.stages.map((stage) => {

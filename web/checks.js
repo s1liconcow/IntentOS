@@ -15,6 +15,7 @@ function facts(r, ask) {
     const app = appOf(ask.body.app), m = app.draft, signs = m.kinds.flatMap((k) => k.steps ?? []).filter((s) => s.approve).length;
     return `${nameOf(app.drafted_by)} drafted version ${app.draft_version} for ${nameOf(app.owner)}. It has ${m.kinds.reduce((n, k) => n + k.fields.length, 0)} fields and ${signs === 1 ? "one step that needs approval" : signs ? `${signs} steps that need approval` : "no approvals"}. Publishing puts it on everyone's dock.`;
   }
+  if (r.resource.type === "Ticket") return `${nameOf(a.reporter.__entity.id)} reported this, and it's marked ${a.severity.toLowerCase()}. The old app itself lets anyone do this.`;
   const owner = nameOf((a.owner ?? a.requested_by)?.__entity.id), said = [];
   if (!a.amount) said.push(`${owner} asked for this, and it has no cost.`);
   else if (a.spends) {

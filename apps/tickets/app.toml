@@ -1,0 +1,97 @@
+# The old service desk: Fossil 1.27, exactly as Ubuntu shipped it in April 2014. It isn't changed, and it doesn't
+# know any of this is here. Everything it can be asked to do is listed below. The rest can't reach it.
+[app]
+name    = "tickets"
+version = "0.1.0"
+
+[cells]
+class     = "legacy"
+tables    = ["disk", "item", "job"]
+linger_ms = 5
+
+# How to run it: once for each request, over CGI, with no network, as a user who owns nothing but its disk.
+[wrap]
+run       = ["/usr/bin/fossil", "/app.cgi"]
+data      = "/data"
+timeout_s = 20
+# What the platform keeps about each thing in the app, because the app can't be trusted to say.
+item      = { kind = "tkt", type = "Ticket", by = "reporter", attrs = ["severity", "status"], page = "/tktview/" }
+
+# The pages it may show. These run with its disk read-only.
+[[wrap.pages]]
+path   = "/"
+action = "view_tickets"
+[[wrap.pages]]
+path   = "/style.css"
+action = "view_tickets"
+[[wrap.pages]]
+path   = "/rptview"
+action = "view_tickets"
+[[wrap.pages]]
+path   = "/tktnew"
+action = "view_tickets"
+[[wrap.pages]]
+path   = "/tktview"
+item   = "name"
+[[wrap.pages]]
+path   = "/tktedit"
+item   = "name"
+
+[objects.tkt]
+label = "internal"
+view  = "view_ticket"
+
+# The changes it may make. Each is a typed command, so an agent or a script can send one without seeing the form.
+[commands."tickets.file"]
+action  = "file_ticket"
+creates = { kind = "tkt", type = "Ticket", by = "reporter", attrs = ["severity"] }
+[commands."tickets.file".sends]
+path  = "/tktnew"
+form  = { title = "$title", type = "$type", severity = "$severity", icomment = "$details", submit = "Submit", csrf = "" }
+keeps = { title = "$title", type = "$type", severity = "$severity", status = "Open" }
+[commands."tickets.file".body]
+title    = { type = "string", min = 3, max = 120 }
+type     = { type = "string", min = 1, max = 20, one_of = ["Laptop", "Network", "Printer", "Meeting_room", "Building", "Server"] }
+severity = { type = "string", min = 1, max = 20, one_of = ["Critical", "Severe", "Important", "Minor"] }
+details  = { type = "string", min = 0, max = 4000 }
+
+[commands."tickets.change"]
+action = "change_ticket"
+object = "ticket"
+[commands."tickets.change".sends]
+path  = "/tktedit"
+form  = { name = "$ticket", status = "$status", severity = "$severity", icomment = "$remark", submit = "Submit", csrf = "" }
+keeps = { severity = "$severity", status = "$status" }
+[commands."tickets.change".body]
+ticket   = { type = "string", min = 5, max = 60 }
+status   = { type = "string", min = 1, max = 20, one_of = ["Open", "In_progress"] }
+severity = { type = "string", min = 1, max = 20, one_of = ["Critical", "Severe", "Important", "Minor"] }
+remark   = { type = "string", min = 0, max = 4000 }
+
+# The app has one form for both. Closing is a decision, so here it's a command of its own.
+[commands."tickets.close"]
+action = "close_ticket"
+object = "ticket"
+[commands."tickets.close".sends]
+path  = "/tktedit"
+form  = { name = "$ticket", status = "Closed", severity = "$severity", icomment = "$remark", submit = "Submit", csrf = "" }
+keeps = { severity = "$severity", status = "Closed" }
+[commands."tickets.close".body]
+ticket   = { type = "string", min = 5, max = 60 }
+severity = { type = "string", min = 1, max = 20, one_of = ["Critical", "Severe", "Important", "Minor"] }
+remark   = { type = "string", min = 0, max = 4000 }
+
+# The node's own work.
+[commands."legacy.import"]
+action = "import"
+[commands."legacy.finish"]
+action = "record_outcome"
+
+[queries."tickets.items"]
+rows   = true
+offers = ["tickets.change", "tickets.close"]
+[queries."tickets.disk"]
+action = "view_tickets"
+
+[limits]
+memory_mb = 0

@@ -32,12 +32,13 @@ export function receiptOf(w, place = w.id) {
 export function inspect(id, preview) {
   const a = appOf(id), m = preview || !a.live ? a.draft : a.live, text = JSON.stringify(m, null, 2), lines = text.split("\n").length;
   const fields = m.kinds.reduce((n, k) => n + k.fields.length, 0), money = m.kinds.some((k) => k.amount);
-  const uses = ["record.create", "record.view", "record.move", ...(m.kinds.some((k) => k.steps?.some((s) => s.approve)) ? ["record.approve", "record.no_self_approval"] : []), ...(id === "app_crm" ? ["crm.view", "crm.sales_only"] : []), ...(id === "app_hr" ? ["hr.view"] : []), ...(id === "app_fleet" ? ["fleet.view"] : [])];
+  const engine = m.kinds.find((k) => k.engine)?.engine;
+  const uses = ["record.create", "record.view", "record.move", ...(engine ? ["work.run", "work.checked", "work.second_look"] : []), ...(m.kinds.some((k) => k.steps?.some((s) => s.approve)) ? ["record.approve", "record.no_self_approval"] : []), ...(id === "app_crm" ? ["crm.view", "crm.sales_only"] : []), ...(id === "app_hr" ? ["hr.view"] : []), ...(id === "app_fleet" ? ["fleet.view"] : [])];
   sheet(`Inside ${m.name}`, [
     el("div", { className: "split" },
       el("section", {}, el("h3", {}, "What the agent wrote"), el("p", { className: "soft" }, `${lines} lines describing ${fields} fields. Drafted by ${nameOf(a.drafted_by)} for ${nameOf(a.owner)}${a.published_by ? `, published by ${nameOf(a.published_by)}` : ", not published"}.`), el("pre", {}, text)),
       el("section", {}, el("h3", {}, "What it didn't have to write"),
-        el("ul", { className: "given" }, ...["Sign-in, and a signature on every request", "Storage, with a second node ready to take over", "A log that shows if anything was altered", ...uses.map((u) => RULES[u])].map((t) => el("li", {}, t))),
+        el("ul", { className: "given" }, ...["Sign-in, and a signature on every request", "Storage, with a second node ready to take over", "A log that shows if anything was altered", ...(engine ? [`The ${engine} engine, a fixed program that works out every case the same way`] : []), ...uses.map((u) => RULES[u])].map((t) => el("li", {}, t))),
         el("p", { className: "soft" }, `The app holds no code and can't add a rule of its own.${money ? " Because it handles money, the platform would refuse it without an approval step." : ""}`))),
   ]);
 }

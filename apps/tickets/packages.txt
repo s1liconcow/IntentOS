@@ -1,0 +1,10 @@
+amd64 f45747dd901c043668ec08faf25923ac5889e2316622c874c3a0ea36ae249537 universe/f/fossil/fossil_1.27-2ubuntu1
+amd64 d82bcd1f16a43b1dc4fa35a738d87c5dd25d6a87f8e0a529b2c188e984866ded main/e/eglibc/libc6_2.19-0ubuntu6
+amd64 edd482e586af852b92a1a26c0141fd4dd8959a0e59ce414f8a3ce360d7c4ef36 main/s/sqlite3/libsqlite3-0_3.8.2-1ubuntu2
+amd64 000043f7e6da7992c5a78160e3c49bf6a811774086dbe2f5a6063ef5a093ff0d main/o/openssl/libssl1.0.0_1.0.1f-1ubuntu2
+amd64 0721c2cb0c0829b7c110ef1589bd90e7dc4242d84848cd201150d5b399cd38c2 main/z/zlib/zlib1g_1.2.8.dfsg-1ubuntu1
+arm64 04cc24d2d6b139ca8fa11803e94023435c5aefd288ce1d43001eaa2f24597180 universe/f/fossil/fossil_1.27-2ubuntu1
+arm64 bc9040b6e156b2d89dbcfcf91c59d00178e43973798063b86b9c5974fb348d9c main/e/eglibc/libc6_2.19-0ubuntu6
+arm64 2a4e7bc21f23bb578651bfc8a9d0000b58cb24f2781f96e98ca53af8a7b381e6 main/s/sqlite3/libsqlite3-0_3.8.2-1ubuntu2
+arm64 9caac6a3ed3816827a281ed5bf09b6f04312b610dd2557817fb287cf59db98b4 main/o/openssl/libssl1.0.0_1.0.1f-1ubuntu2
+arm64 9652279ae260ad18446ffd392bddfaf9a42d50e7f17b017270917f43b19f89b6 main/z/zlib/zlib1g_1.2.8.dfsg-1ubuntu1
