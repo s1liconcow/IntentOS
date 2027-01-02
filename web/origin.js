@@ -6,15 +6,15 @@ const made = (id) => (id === "policy" ? ["rule", "shield", "Decided by a rule"] 
   : isAgent(id) ? ["agent", "spark", `Made by an agent, ${nameOf(id)}`] : ["person", "person", `Made by a person, ${nameOf(id)}`]);
 
 /** `by` made `object`. `part` narrows an artifact's history to one of its blocks. */
-export function origin(object, by, { part, what = "this" } = {}) {
+export function origin(object, by, { part, what = "this", cell } = {}) {
   const [kind, glyph, title] = made(by);
   return el("button", { type: "button", className: `origin ${kind}`, title: `${title}. See its history.`, data: { key: `origin-${object}${part ?? ""}` }, aria: { label: `${title}. See the history of ${what}.` },
-    onclick: (e) => { e.stopPropagation(); show(e.currentTarget, object, by, part); } }, icon(glyph, 12));
+    onclick: (e) => { e.stopPropagation(); show(e.currentTarget, object, by, part, cell); } }, icon(glyph, 12));
 }
 
 const when = (micros) => { const d = new Date(micros / 1000); return `${d.toDateString() === new Date().toDateString() ? "" : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, `}${clock(micros)}`; };
 
-async function show(at, object, by, part) {
+async function show(at, object, by, part, cell) {
   const box = $("origin"), r = at.getBoundingClientRect(), agent = isAgent(by);
   box._key = null;
   const head = [
@@ -29,7 +29,7 @@ async function show(at, object, by, part) {
     box.style.top = `${r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(10, r.top - h - 8)}px`;
   };
   place();
-  const ask = (box._ask = Symbol()), got = await past(object);
+  const ask = (box._ask = Symbol()), got = await past(object, cell);
   if (box._ask !== ask) return;
   const list = (got.answer ?? []).filter((e) => !part || e.payload?.block === part || e.type === "desk.artifact_made");
   draw(box, [object, part, list.length, P.person], () => [

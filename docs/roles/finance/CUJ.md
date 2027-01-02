@@ -7,3 +7,7 @@ Try matching before receipt, entering the wrong total and reusing an invoice for
 In Contract tracker record supplier, terms, owner, value, renewal date and notice deadline. Request independent approval. After signature review renewals in the calendar, record the decision and either retire the agreement or draft a successor for fresh approval.
 
 Compare team and project caps in Resources. Review near-limit meters, change another team's cap and verify it in the history. Only Victoria can change Finance's own cap.
+
+In Bank match, inspect an unmatched WIRE FEE. Classify it as the bank’s own charge and verify the Bank fees entry. Explain each remaining difference and check that the reconciliation balances to the cent. Ask Victoria to **Close the month**.
+
+In Cash forecast, try calling Northgate Rail about its invoice. Check how the 13-week forecast changes across the 300 simulations. Compare other actions and remove any you cannot commit to. Submit a plan with no findings for independent approval. Confirm it reaches Agreed.

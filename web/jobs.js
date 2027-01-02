@@ -88,7 +88,7 @@ export function assignments() {
     const done = j.cancelled ? "Cancelled" : !j.remaining ? "Complete" : Date.now() / 1000 >= j.expires ? "Expired" : null;
     const error = ended(j.agent) ? "Agent stopped" : errors.get(j.id);
     return el("article", { className: "card" },
-      el("h3", {}, j.intent, " ", origin(j.id, j.owner, { what: j.intent })),
+      el("h3", {}, j.intent, " ", origin(j.id, j.owner, { what: j.intent, cell: DESK })),
       el("p", {}, nameOf(j.agent), " · ", done || error || `${j.remaining} left · Next ${when(j.due)}`),
       el("p", { className: "soft" }, j.command, j.interval ? ` every ${j.interval / 60} min` : " once", " · Expires ", when(j.expires)),
       j.last && el("small", {}, "Last result · ", j.last),

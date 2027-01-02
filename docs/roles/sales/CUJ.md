@@ -6,3 +6,5 @@ As Lena Brandt, add a lead in Deals with company, contact, value and expected cl
 - To lose, edit the reason before marking the opportunity lost. The original record remains available for analysis.
 
 Use All deals for the complete table. The value is fixed once submitted. If pricing changes, close the original proposal with an explanation and enter the replacement.
+
+In Quote desk, choose **New quote** and enter the customer and contact. Compare the annual value, terms, margin and discount. Try an unearned extra discount and verify the finding blocks approval. Adjust the terms or ask the sales agent to work the case. Have Tomas review the final price.

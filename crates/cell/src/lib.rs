@@ -92,6 +92,9 @@ pub struct Manifest {
 pub struct Receipt {
     pub slot: i64,
     pub events: Vec<String>,
+    /// What came of it, if it was passed on to a wrapped app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Value>,
 }
 
 pub enum Commit {
@@ -443,7 +446,7 @@ impl<L: Logic> Cell<L> {
                 Ok(events) => {
                     self.db.execute_batch("RELEASE cmd")?;
                     let ids = events.iter().map(|(e, _)| e.id.clone()).collect();
-                    answers.push(Ok(Receipt { slot: self.last_slot + 1, events: ids }));
+                    answers.push(Ok(Receipt { slot: self.last_slot + 1, events: ids, outcome: None }));
                     all.extend(events.into_iter().map(|(e, s)| (e, Some(s))));
                 }
                 Err(why) => {
@@ -474,7 +477,7 @@ impl<L: Logic> Cell<L> {
         let rows: Vec<(String, String)> =
             stmt.query_map([first, last], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
         Ok(Some(if rows.iter().all(|(_, actor)| *actor == cmd.actor) {
-            Ok(Receipt { slot, events: rows.into_iter().map(|(id, _)| id).collect() })
+            Ok(Receipt { slot, events: rows.into_iter().map(|(id, _)| id).collect(), outcome: None })
         } else {
             Err(Rejection::new("invalid", "that command ID has been used"))
         }))

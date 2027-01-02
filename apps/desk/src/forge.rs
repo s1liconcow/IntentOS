@@ -146,6 +146,11 @@ pub fn build(p: &Json, owner: &str) -> Result<Vec<NewEvent>, Rejection> {
     if c["owner"] != owner || c["merged_by"].is_string() {
         return Err(broken("build only your own open changes"));
     }
+    if p["resource"] != "compute" || p["amount"] != 1 {
+        return Err(broken("a build requires one compute second"));
+    }
+    let mut charge = p.clone();
+    charge["cost"] = json!(cost(&prices()?, "compute", 1)?);
     let mut result = json!({"oid":c["oid"],"project":p["project"]});
     let app_id = str_of(&c, "app")?;
     let result_of_build = execute(str_of(&c, "source")?, str_of(&c, "base")?).and_then(|m| {
@@ -160,7 +165,7 @@ pub fn build(p: &Json, owner: &str) -> Result<Vec<NewEvent>, Rejection> {
         Err(e) => result["failure"] = json!(e.chars().take(500).collect::<String>()),
     }
     // Even an unsuccessful script consumes its reserved core-second.
-    Ok(vec![event("desk.git_built", id, result), event("desk.resource_used", str_of(p, "project")?, p.clone())])
+    Ok(vec![event("desk.git_built", id, result), event("desk.resource_used", str_of(p, "project")?, charge)])
 }
 
 pub fn review(p: &Json) -> Result<Vec<NewEvent>, Rejection> {

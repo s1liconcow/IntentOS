@@ -33,7 +33,7 @@ export async function sign(who, method, path, body, commandId) {
 }
 
 /** Answers that mean "somewhere else, or later", not "no". */
-const RETRY = new Set(["not_owner", "stale", "unknown", "behind", "unreachable", "slow_down"]);
+const RETRY = new Set(["not_owner", "starting", "stale", "unknown", "behind", "unreachable", "slow_down"]);
 
 export class Client {
   /** `nodes()` lists the nodes to try, best first. Each has request(method, path, headers, body). */
@@ -76,6 +76,8 @@ export class Client {
   }
 
   history(who, cell, object, opts) { return this.#get(who, `/v1/cells/${cell}/history/${object}`, cell, opts); }
+  /** A page of a wrapped app, by its own path and query. */
+  page(who, cell, target, opts) { return this.#get(who, `/v1/cells/${cell}/pages/${hex(enc.encode(target))}`, cell, opts); }
   query(who, cell, name, opts) { return this.#get(who, `/v1/cells/${cell}/queries/${name}`, cell, opts); }
   async #get(who, path, cell, { atLeast = 0, node } = {}) {
     let last = { ok: false, code: "unreachable", message: "no node is running" };

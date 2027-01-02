@@ -1,7 +1,7 @@
 //! An app's manifest. Anything it doesn't list isn't available.
 
 use anyhow::{Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -16,7 +16,48 @@ pub struct Manifest {
     pub commands: BTreeMap<String, CommandSpec>,
     #[serde(default)]
     pub queries: BTreeMap<String, Query>,
+    /// Present when the app is an ordinary Linux program (spec section 5.10).
+    pub wrap: Option<Wrap>,
     pub limits: Limits,
+}
+/// How to run a program that knows nothing about the platform, and which of its pages can be reached.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Wrap {
+    pub run: Vec<String>,
+    /// Where the program expects its disk.
+    pub data: String,
+    pub timeout_s: u64,
+    pub item: Item,
+    pub pages: Vec<Page>,
+}
+/// The kind of thing the program keeps, as policy sees it.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Item {
+    pub kind: String,
+    pub r#type: String,
+    pub by: String,
+    pub attrs: Vec<String>,
+    /// The page the program redirects to once a change is made. The item's ID follows.
+    pub page: String,
+}
+/// A page is about one item, named by a query field, or about the whole cell.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    pub path: String,
+    pub item: Option<String>,
+    pub action: Option<String>,
+}
+/// The form a command becomes. `$name` stands for a field of the command's body.
+#[derive(Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Sends {
+    pub path: String,
+    pub form: BTreeMap<String, String>,
+    /// What to remember about the item once the program has accepted it.
+    pub keeps: BTreeMap<String, String>,
 }
 #[derive(Deserialize, Debug)]
 pub struct Name {
@@ -43,10 +84,11 @@ pub struct CommandSpec {
     /// The body field that names the object to judge. With neither this nor `creates`, it's the cell.
     pub object: Option<String>,
     pub creates: Option<Creates>,
-    /// The fields that say how much of what the command uses, for policy to weigh against a budget.
+    /// How much of what the command uses, and what that costs, for policy to weigh against a budget.
     pub measure: Option<Measure>,
     /// The command that would do the same thing by rule, with nobody deciding.
     pub auto: Option<String>,
+    pub sends: Option<Sends>,
     #[serde(default)]
     pub body: BTreeMap<String, Field>,
 }
@@ -63,6 +105,8 @@ pub struct Creates {
 pub struct Measure {
     pub amount: String,
     pub unit: String,
+    /// The attribute of the command's object that says what one of each unit costs.
+    pub prices: String,
 }
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +129,8 @@ pub enum Field {
         max: usize,
         #[serde(default)]
         optional: bool,
+        #[serde(default)]
+        one_of: Vec<String>,
     },
     Integer { min: i64, max: i64 },
 }
@@ -101,7 +147,13 @@ impl Manifest {
             ensure!(c.object.iter().all(known), "{name} names its object by an unknown field");
             ensure!(c.measure.iter().flat_map(|m| [&m.amount, &m.unit]).all(known), "{name} measures an unknown field");
             ensure!(c.auto.iter().all(|a| m.commands.contains_key(a)), "{name} has no such automatic command");
+            let templates = c.sends.iter().flat_map(|s| s.form.values().chain(s.keeps.values()));
+            ensure!(templates.filter_map(|t| t.strip_prefix('$')).all(|f| c.body.contains_key(f)), "{name} sends an unknown field");
+            ensure!(c.sends.is_none() || m.wrap.is_some(), "{name} sends a form, but there's no program to send it to");
             ensure!(c.creates.iter().flat_map(|c| &c.attrs).all(known), "{name} creates from an unknown field");
+        }
+        for p in m.wrap.iter().flat_map(|w| &w.pages) {
+            ensure!(p.item.is_some() != p.action.is_some(), "{} needs either an item or an action", p.path);
         }
         Ok(m)
     }
@@ -120,8 +172,12 @@ impl CommandSpec {
                 (v, _) => v.ok_or(format!("{name} is missing"))?,
             };
             match rule {
-                Field::String { min, max, .. } => {
-                    let n = value.as_str().ok_or(format!("{name} must be text"))?.trim().chars().count();
+                Field::String { min, max, one_of, .. } => {
+                    let text = value.as_str().ok_or(format!("{name} must be text"))?;
+                    if !one_of.is_empty() && !one_of.iter().any(|o| o == text) {
+                        return Err(format!("{name} must be one of {}", one_of.join(", ")));
+                    }
+                    let n = text.trim().chars().count();
                     if n < *min || n > *max {
                         return Err(format!("{name} must be {min} to {max} characters"));
                     }
@@ -144,7 +200,13 @@ impl CommandSpec {
             .iter()
             .map(|(name, f)| {
                 let schema = match f {
-                    Field::String { min, max, .. } => json!({ "type": "string", "minLength": min, "maxLength": max }),
+                    Field::String { min, max, one_of, .. } => {
+                        let mut s = json!({ "type": "string", "minLength": min, "maxLength": max });
+                        if !one_of.is_empty() {
+                            s["enum"] = json!(one_of);
+                        }
+                        s
+                    }
                     Field::Integer { min, max } => json!({ "type": "integer", "minimum": min, "maximum": max }),
                 };
                 (name.clone(), schema)

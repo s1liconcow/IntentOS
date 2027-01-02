@@ -22,3 +22,9 @@ Work as Nadia Haddad. Victoria is the independent approver. Use the author icon 
 ## Privacy check
 
 Sam can administer access without reading candidates or reviews. An assigned reviewer gets only the relevant brief. An edited record invalidates an earlier approval request. Approved offer terms stay locked.
+
+## Plan interviews and review pay
+
+In Interview planner, try moving a calendar hold and check the conflicts across the week. Have the specialist fit the interviews into available rooms and calendars. Ask Victoria to review the resulting schedule and choose **Send the invites**. Verify the Invited stage and arrange calendar delivery separately.
+
+In Pay review, try a 9% raise for Mina Farahani. Check the impact on the pool, pay bands and peers. Resolve each finding or delegate the calculations, then have Victoria **Agree the raises**. Check the Agreed stage. These cases use their own sample data and do not send invitations or change payroll.

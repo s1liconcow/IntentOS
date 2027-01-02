@@ -9,3 +9,5 @@ Act as Victoria Hale.
 5. Review the board presentation and proposed edits in Artifacts. Use the leadership channel for a discussion.
 
 **Boundary** — A private assistant conversation belonging to another employee remains inaccessible. An executive cannot merge or publish their own proposal.
+
+On Executive, open **Across the building**. Choose **Hand everything to the agents**. Inspect the proposed fixes on each floor and check the case histories before approving individual results. A case with outstanding findings must stay open.

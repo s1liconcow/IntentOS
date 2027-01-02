@@ -194,6 +194,8 @@ export const work = {
     const patch = { app: "app_fleet", branch: "details", version: 2, parent: "", message: "Include a reference",
       source: 'app.kinds[0].fields.push(#{id: "ref", label: "Reference", type: "text", optional: true}); app' };
     const get = async () => (await rows("nadia", "forge"))[0];
+    const budget = async () => (await rows("nadia", "projects")).find((p) => p.id === project);
+    const before = await budget();
     await send("forge07", "commit", patch, "denied");
     await assign("ada", "commit", patch, { project }, "denied");
     await assign("nadia", "commit", patch, { project, agent: "agent_scribe12" }, "denied");
@@ -208,6 +210,7 @@ export const work = {
     assert.equal(build.commit, commit);
     await send("forge07", "build", { ...build, project: "proj_kits" }, "rejected");
     await send("forge07", "build", build);
+    assert.equal((await budget()).spent, before.spent + before.prices.compute);
     const rev = await get();
     assert.equal(rev.failure, null);
     assert.equal(JSON.parse(rev.output).kinds[0].fields.at(-1).id, "ref");
@@ -237,7 +240,8 @@ export const work = {
     const regression = await get();
     assert.match(regression.failure, /compatible/);
     await send("sam", "merge", { commit: incompatible, oid: regression.oid }, "rejected");
-    await send("mei", "set_cap", { project, amount: 0, resource: "compute" });
+    assert.equal((await budget()).spent, before.spent + 3 * before.prices.compute);
+    await send("mei", "set_cap", { project, amount: 0 });
     await send("nadia", "build", args, "denied");
     const dir = mkdtempSync(join(tmpdir(), "git-"));
     try {

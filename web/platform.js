@@ -1,27 +1,29 @@
 // The one way in. Every window, the chat and the agents go through `run` and `read` here, and the
 // nodes behind them decide. Nothing in this file grants anything.
 import { Client, newId, newSession } from "./client.js";
-import { MemoryObjects, ObjectStore, SavedObjects } from "./store.js";
+import { MemoryObjects, ObjectStore, SavedObjects, isSlot } from "./store.js";
 import { PageNode } from "./node.js";
 import { checkChain, readSlot } from "./slot.js";
 import { ACCOUNTS, AGENTS, PEOPLE, desk } from "./seed.js";
-import { amount, isAgent, nameOf } from "./ui.js";
+import { amount, dollars, isAgent, nameOf } from "./ui.js";
 import { RULES, learn } from "./rules.js";
 import { decompress } from "./vendor/fzstd.mjs";
 
-export const BOOKS = "books/us", ORG = "org", DESK = "desk/us";
-export const CELLS = [ORG, BOOKS, DESK];
-// The org cell pins the policy and agent scopes at creation. Keep v2 intact.
-const NAME = "intentos-desk-3", OLD = ["intentos-desk", "intentos-desk-keys"];
+export const BOOKS = "books/us", ORG = "org", DESK = "desk/us", TICKETS = "legacy/tickets";
+export const CELLS = [ORG, BOOKS, DESK, TICKETS];
+// A database holds the rules and the identities it was set up with, so new ones need a new database.
+const NAME = "intentos-desk-6";
 
 export const P = {
   person: "person_victoria",
   ready: false, boot: { total: 0, got: 0, text: "Starting" }, failed: null,
   nodes: [], store: null, objects: null, client: null, who: null,
-  prompts: [], jobs: [], forge: [], board: [], apps: [], records: [], messages: [], orders: [], ledger: null, principals: [], projects: [], channels: [], artifacts: [], rules: [],
+  prompts: [], jobs: [], forge: [], board: [],
+  apps: [], records: [], cases: [], messages: [], orders: [], ledger: null, principals: [], projects: [], channels: [], artifacts: [], rules: [], tickets: [], disk: null,
+  moving: { total: 0, got: 0, failed: null }, volume: { objects: 0, bytes: 0 },
   away: new Set(), hits: {},
   slots: new Map(), commands: new Set(), objectsCount: 0, bytes: 0, problems: [],
-  pending: new Map(), receipts: new Map(), refused: 0, accepted: 0, seen: { [ORG]: 0, [BOOKS]: 0, [DESK]: 0 },
+  pending: new Map(), receipts: new Map(), refused: 0, accepted: 0, seen: Object.fromEntries(CELLS.map((c) => [c, 0])),
 };
 
 const hearers = new Set();
@@ -36,14 +38,14 @@ export function changed() {
 
 // ---------- starting up
 
-async function load(path, size, packed) {
-  P.boot.total += size;
+async function load(path, size, packed, gauge = P.boot) {
+  gauge.total += size;
   const r = await fetch(new URL(path, import.meta.url));
   if (!r.ok) throw new Error(`${path} didn't load (${r.status})`);
   const count = new TransformStream({
     transform(chunk, out) {
-      P.boot.got += chunk.length;
-      P.boot.text = `Loading ${Math.round(P.boot.got / 1e6)} of ${Math.round(P.boot.total / 1e6)} MB`;
+      gauge.got += chunk.length;
+      gauge.text = `Loading ${Math.round(gauge.got / 1e6)} of ${Math.round(gauge.total / 1e6)} MB`;
       changed();
       out.enqueue(chunk);
     },
@@ -91,16 +93,16 @@ export async function start() {
     }).catch(() => ok(true)));
     if (!alone) throw new Error("This is already open in another tab. Close that one, then reload.");
   }
-  for (const n of OLD) try { indexedDB.deleteDatabase(n); } catch { /* no storage */ }
+  // Leave older databases intact. Their logs have a different policy and schema.
   [P.objects, keys] = await Promise.all([open(NAME), open(`${NAME}-keys`)]);
-  P.store = new ObjectStore(P.objects, (key) => key.includes("/log/") && logChanged());
+  P.store = new ObjectStore(P.objects, (key) => isSlot(key) && logChanged());
   P.nodes = [["node_a", "Node A"], ["node_b", "Node B"]].map(([id, name]) => new PageNode(id, name, P.store, nodeChanged));
   P.client = new Client((cell) => P.nodes.filter((n) => n.state === "running" || n.state === "frozen").sort((a, b) => rank(b, cell) - rank(a, cell)));
   P.who = await sessions(keys);
   logChanged();
   const [wasm, noded, books, deskApp, ...text] = await Promise.all([
-    load("./vendor/unkernel/unkernel.wasm", 13_400_000), load("./noded.bin", 8_400_000, true), load("./books.bin", 390_000, true), load("./desk.bin", 240_000, true),
-    ...["app.toml", "schema.sql", "desk.toml", "desk.sql"].map((f) => load(`./${f}`, 3_000)),
+    load("./vendor/unkernel/unkernel.wasm", 13_400_000), load("./noded.bin", 8_400_000, true), load("./books.bin", 390_000, true), load("./desk.bin", 580_000, true),
+    ...["app.toml", "schema.sql", "desk.toml", "desk.sql", "tickets.toml", "tickets.sql"].map((f) => load(`./${f}`, 3_000)),
   ]);
   P.boot.text = "Compiling the kernel";
   changed();
@@ -110,7 +112,7 @@ export async function start() {
     sessions: Object.values(P.who).map(({ person, session, public_key, place }) => ({ person, session, public_key, place })),
   };
   files = {
-    noded, "books.cwasm": books, "desk.cwasm": deskApp, "app.toml": text[0], "schema.sql": text[1], "desk.toml": text[2], "desk.sql": text[3],
+    noded, "books.cwasm": books, "desk.cwasm": deskApp, "app.toml": text[0], "schema.sql": text[1], "desk.toml": text[2], "desk.sql": text[3], "tickets.toml": text[4], "tickets.sql": text[5],
     "enroll.json": JSON.stringify(enroll),
   };
   P.boot.text = "Booting two Linux nodes";
@@ -120,7 +122,23 @@ export async function start() {
 export function power(n) {
   n.failed = null;
   n.boot(kernel, files);
+  if (oldServer) n.give("/legacy", oldServer);
 }
+let oldServer, moving;
+/** Fetches the old service desk and its disk, and hands them to both nodes. The cell's owner starts it. */
+export function moveIn() {
+  P.moving.failed = null;
+  return (moving ??= (async () => {
+    const get = (path, size, packed) => load(path, size, packed, P.moving);
+    const [volumed, root, disk, items] = await Promise.all([get("./volumed.bin", 5_750_000, true), get("./legacy-root.bin", 2_380_000), get("./legacy-disk.bin", 44_000), get("./legacy-items.json", 2_000)]);
+    oldServer = { volumed, "root.tar.gz": root, "disk.img.gz": disk, "items.json": items, ready: "" };
+    for (const n of P.nodes) if (n.state !== "off") n.give("/legacy", oldServer);
+  })().catch((e) => {
+    Object.assign(P.moving, { total: 0, got: 0, failed: e.message });
+    moving = null;
+  }).finally(changed));
+}
+export const arrived = () => !!oldServer;
 export const canPower = () => !!kernel;
 
 /** Nodes to try first: the owner, then whoever is running. */
@@ -128,8 +146,8 @@ const rank = (n, cell) => (n.state === "running") * 2 + (n.cell(cell)?.fresh ? 4
 export const ownerOf = (cell) => P.nodes.find((n) => n.cell(cell)?.fresh);
 
 function nodeChanged() {
-  const served = CELLS.filter((c) => (ownerOf(c)?.cell(c).slot ?? 0) >= 2);
-  if (!P.ready && served.length === 3) {
+  // The old service desk's cell stays empty until someone opens it.
+  if (!P.ready && CELLS.every((c) => (ownerOf(c)?.cell(c).slot ?? 0) >= 2 || c === TICKETS)) {
     P.ready = true;
     refresh();
   }
@@ -152,11 +170,12 @@ export function health() {
 const READS = {
   [ORG]: { principals: "org.people", rules: "org.policies" },
   [BOOKS]: { orders: "books.orders", ledger: "books.ledger" },
-  [DESK]: { prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
+  [DESK]: { prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", cases: "desk.cases", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
+  [TICKETS]: { tickets: "tickets.items", disk: "tickets.disk" },
 };
 /** The lists an event can change, so that a message doesn't cause six queries. */
-const TOUCHES = [[/^desk\.prompt_/, ["prompts"]], [/^desk\.job_/, ["jobs"]], [/^desk\.git_/, ["forge"]], [/^desk\.record_(released|moved|approved|edited)/, ["records", "board", "projects", "prompts"]], [/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
-  [/^desk\.channel/, ["channels"]], [/^desk\.record_(created|moved)/, ["records"]], [/^desk\.record/, ["records", "projects"]], [/^org\.policy/, ["rules"]], [/^org\./, ["principals"]], [/^books\./, ["orders", "ledger"]]];
+const TOUCHES = [[/^desk\.prompt_/, ["prompts"]], [/^desk\.job_/, ["jobs"]], [/^desk\.git_/, ["forge"]], [/^desk\.record_(released|moved|approved|edited)/, ["records", "cases", "board", "projects", "prompts"]], [/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
+  [/^desk\.channel/, ["channels"]], [/^desk\.work/, ["cases", "records"]], [/^desk\.record_(created|moved)/, ["records", "cases"]], [/^desk\.record/, ["records", "cases", "projects"]], [/^org\.policy/, ["rules"]], [/^org\./, ["principals"]], [/^books\./, ["orders", "ledger"]], [/^legacy\./, ["tickets", "disk"]]];
 const stale = Object.fromEntries(CELLS.map((c) => [c, new Set()]));
 const READ = {
   apps: (a) => a.map(readApp), records: (a) => a.map((x) => ({ ...x, fields: JSON.parse(x.fields) })), channels: (a) => a.map((c) => ({ ...c, members: JSON.parse(c.members) })),
@@ -180,7 +199,7 @@ export function refresh(cell, some = false) {
     if (r.ok) {
       P.seen[cell] = Math.max(P.seen[cell], r.slot);
       P[key] = READ[key]?.(r.answer) ?? r.answer;
-    } else if (r.code === "denied" || r.code === "unauthenticated") P[key] = key === "ledger" ? null : ["principals", "apps", "rules"].includes(key) ? P[key] : [];
+    } else if (r.code === "denied" || r.code === "unauthenticated") P[key] = ["ledger", "disk"].includes(key) ? null : ["principals", "apps", "rules"].includes(key) ? P[key] : [];
     else { stale[cell].add(key); missed = true; }
   })).finally(() => {
     reading.delete(cell);
@@ -198,7 +217,7 @@ export const kindOf = (record) => appOf(record.app)?.live?.kinds.find((k) => k.i
 export const ended = (id) => P.principals.some((p) => p.id === id && p.state === "ended");
 export function actAs(person) {
   P.person = person;
-  P.prompts = P.jobs = P.forge = P.board = P.records = P.orders = P.channels = P.messages = P.projects = P.artifacts = [];
+  P.prompts = P.jobs = P.forge = P.board = P.records = P.cases = P.orders = P.channels = P.messages = P.projects = P.artifacts = P.tickets = [];
   P.ledger = null;
   P.pending.clear();
   P.receipts.clear();
@@ -214,6 +233,7 @@ const WAITING = {
   stale: "the node can't confirm its rules are current",
   unknown: "storage never confirmed it, so the same command is going again",
   slow_down: "the node is busy",
+  starting: "the old app is still starting",
 };
 /** Sends one signed command and waits until it's in the object store or refused. `place` is the window that shows the receipt. */
 export async function run(cell, name, body, { what = name, as = P.person, id = `cmd_${newId()}`, place } = {}) {
@@ -233,16 +253,19 @@ export async function run(cell, name, body, { what = name, as = P.person, id = `
 }
 /** Asks a node what would happen, without doing it. */
 export const check = (cell, name, body, as = P.person) => P.client.check(session(as), cell, name, body);
-export const cellOf = (object) => (object.startsWith("po_") ? BOOKS : DESK);
+export const cellOf = (object) => (object.startsWith("po_") ? BOOKS : /^(tkt|job|disk)_/.test(object) ? TICKETS : DESK);
 /** Reads until a node has caught up with what this page has already seen, or gives up after a few seconds. */
-async function settledRead(cell, go) {
+async function settledRead(cell, go, most = 9) {
   for (let tries = 0; ; tries++) {
     const r = await go({ atLeast: P.seen[cell] });
-    if (r.ok || tries > 9 || !["behind", "stale", "not_owner", "unreachable", "slow_down"].includes(r.code)) return r;
+    if (r.ok || tries > most || !["behind", "stale", "starting", "not_owner", "unreachable", "slow_down"].includes(r.code)) return r;
     await new Promise((ok) => setTimeout(ok, 400));
   }
 }
-export const past = (object) => settledRead(cellOf(object), (o) => P.client.history(session(P.person), cellOf(object), object, o));
+// Desk assignments and the legacy wrapper both use job_ IDs. Callers with a known cell can disambiguate them.
+export const past = (object, cell = cellOf(object)) => settledRead(cell, (o) => P.client.history(session(P.person), cell, object, o));
+/** A page of the old service desk, as the person acting now. It can take a while when a node has to start the app first. */
+export const page = (target) => settledRead(TICKETS, (o) => P.client.page(session(P.person), TICKETS, target, o), 150);
 /** Reads a list as someone else, such as an assistant, who sees only what the rules let them see. Null if no node could answer. */
 export async function readAs(who, name) {
   const r = await settledRead(DESK, (o) => P.client.query(session(who), DESK, name, o));
@@ -261,15 +284,18 @@ export function refusal(as, r) {
 // ---------- the log, read straight from storage
 
 let reloading = false, dirty = false;
+const sizes = new Map(); // of the objects that make up volumes
 export async function logChanged() {
   if (reloading) { dirty = true; return; }
   reloading = true;
   do {
     dirty = false;
-    const all = await P.objects.list();
+    const all = await P.objects.records();
     P.objectsCount = all.length;
     P.bytes = all.reduce((n, o) => n + (o.body.length ?? o.body.byteLength ?? 0), 0);
-    for (const o of all) if (o.key.includes("/log/") && !P.slots.has(o.key)) {
+    for (const key of await P.objects.volumeKeys()) if (!sizes.has(key)) sizes.set(key, (await P.objects.get(key))?.body.length ?? 0);
+    P.volume = { objects: sizes.size, bytes: [...sizes.values()].reduce((a, b) => a + b, 0) };
+    for (const o of all) if (isSlot(o.key) && !P.slots.has(o.key)) {
       const s = { at: o.at, bytes: o.body.length, ...(await readSlot(o, decompress)) };
       P.slots.set(o.key, s);
       P.seen[s.header.cell] = Math.max(P.seen[s.header.cell], s.header.slot);
@@ -304,12 +330,17 @@ const SAID = {
   "desk.record_released": (p, e) => `${by(e)} ${p.projection ? "listed" : "withdrew"} a public entry`,
   "desk.app_drafted": (p, e) => `${by(e)} drafted ${p.name}, version ${p.version}`, "desk.app_published": (p, e) => `${by(e)} published ${p.name}`,
   "desk.record_created": (p, e) => `${by(e)} added ${nameOf(p.title)}`, "desk.record_moved": (p, e) => `${by(e)} moved ${nameOf(p.title)} to ${p.to}`,
+  "desk.work_run": (p, e) => (e.actor === "service_setup" ? `First worked out: ${p.said}` : `${by(e)}: ${p.note} ${p.said}`).replace(/\b(person|agent)_\w+/g, nameOf),
   "desk.record_approved": (p, e) => `${by(e)} moved ${nameOf(p.title)} to ${p.to}`, "desk.record_auto_approved": (p, e) => `Approved by rule: ${nameOf(p.title)}, at ${by(e)}'s request`,
   "desk.message_posted": (_, e) => `${by(e)} wrote a message`, "desk.channel_opened": (p, e) => (e.actor === "service_setup" ? "Channel set up" : `${by(e)} started a conversation`),
-  "desk.resource_used": (p, e) => `${by(e)} used ${amount(p.resource, p.amount)}`, "desk.cap_set": (p, e) => `${by(e)} set a budget to ${amount(p.resource, p.amount)}`,
+  "desk.resource_used": (p, e) => `${by(e)} used ${amount(p.resource, p.amount)}, for ${dollars(p.cost)}`, "desk.cap_set": (p, e) => `${by(e)} set a budget to ${dollars(p.amount)}`, "desk.price_set": (p) => `Price set for ${p.resource}`,
   "desk.artifact_made": (p, e) => (e.actor === "service_setup" ? `${p.title} set up` : `${by(e)} made ${p.title}`),
   "desk.block_edited": (p, e) => `${by(e)} ${p.content === "" ? "took out a part" : "changed a part"}`, "desk.block_suggested": (_, e) => `${by(e)} suggested a change`,
   "desk.block_settled": (p, e) => `${by(e)} ${p.accept ? "accepted" : "turned down"} ${nameOf(p.by)}'s suggestion`,
+  "legacy.disk_imported": (p) => `The old service desk's disk moved in, ${Math.round(p.bytes / 1e6)} MB`, "legacy.item_imported": (p) => `${p.attrs.title} moved in`,
+  "legacy.sent": (p, e) => `${by(e)} ${{ "tickets.file": "filed a ticket", "tickets.change": "changed a ticket", "tickets.close": "closed a ticket" }[p.command]}: sent to the old app`,
+  "legacy.done": (p) => `The old app did it${p.disk ? `, and wrote ${Math.round(p.disk.bytes / 1024)} KB to its disk` : ""}`, "legacy.failed": (p) => `It didn't happen: ${p.why}`,
+  "legacy.outcome_unknown": () => "Nobody knows if the old app did it, so look first",
   "desk.app_imported": (p) => `${p.manifest.name} set up`, "desk.record_imported": (p) => `${nameOf(p.title)} set up`, "desk.message_imported": () => "Earlier message set up", "desk.project_imported": (p) => `${p.name} budget set up`,
 };
 /** Every event the page has read, newest first. */

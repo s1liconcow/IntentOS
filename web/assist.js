@@ -1,6 +1,6 @@
 // What the agents say and do when someone writes to them. No model is called: they match a few phrases. What they
 // read, change and are refused is real, because each one signs its own requests and the nodes judge them.
-import { amount, money, nameOf, whois } from "./ui.js";
+import { amount, dollars, money, nameOf, whois } from "./ui.js";
 import { DESK, P, appOf, changed, check, ended, kindOf, readAs, run } from "./platform.js";
 import { APP, addField, agentFor, latest, story } from "./story.js";
 import { openApp } from "./thin.js";
@@ -22,7 +22,7 @@ export async function speak(as, channel, text, { thread, about, id, wait = 900 }
 export async function charge(as, tokens, { project, id } = {}) {
   const r = await run(DESK, "desk.use", { project: project ?? `proj_${whois(whois(as).owner).cost_center}`, resource: "tokens", amount: Math.round(tokens) }, { as, id });
   if (r.ok) return null;
-  return r.detail?.because?.[0] === "budget.tokens" ? `I've stopped. This project has used up its tokens (budget.tokens). Finance or Victoria can raise it in Resources.` : `I can't work on this. ${r.receipt.why}`;
+  return r.detail?.because?.[0] === "budget.work" ? `I've stopped. This project can't pay for any more work (budget.work). Finance or Victoria can raise its budget in Resources.` : `I can't work on this. ${r.receipt.why}`;
 }
 
 /** Whoever should answer, in the channel or thread they were asked in. */
@@ -45,8 +45,8 @@ async function assistant(me, text, channel, owner) {
   if (/budget|spen[dt]|token|cost|limit/i.test(text)) {
     const all = await readAs(me, "desk.projects");
     if (!all) return say(LATER);
-    const near = all.flatMap((p) => Object.entries(p.meters).filter(([, m]) => m.cap && m.used / m.cap >= 0.8).map(([r, m]) => ({ p, r, m, at: m.used / m.cap }))).sort((a, b) => b.at - a.at);
-    return say(near.length ? `${near.length} ${near.length === 1 ? "budget is" : "budgets are"} over 80% used:\n${near.slice(0, 5).map(({ p, r, m, at }) => `${p.name}, ${r}: ${Math.round(at * 100)}%, with ${amount(r, m.cap - m.used)} left`).join("\n")}\nI looked at the ${all.length} projects you can see.` : `None of the ${all.length} projects you can see is over 80% of any budget.`);
+    const near = all.map((p) => ({ p, at: p.cap ? p.spent / p.cap : 1, most: Object.entries(p.meters).sort(([, a], [, b]) => b.cost - a.cost)[0] })).filter((x) => x.at >= 0.8).sort((a, b) => b.at - a.at);
+    return say(near.length ? `${near.length} ${near.length === 1 ? "budget is" : "budgets are"} over 80% spent:\n${near.slice(0, 5).map(({ p, at, most: [kind, m] }) => `${p.name}: ${Math.round(at * 100)}%, with ${dollars(Math.max(0, p.cap - p.spent))} left. The most went on ${kind === "approved" ? "things people approved" : kind}, ${dollars(m.cost)}`).join("\n")}\nI looked at the ${all.length} projects you can see.` : `None of the ${all.length} projects you can see has spent over 80% of its budget.`);
   }
   const make = text.match(/\b(?:start|make|write|create|draft)\b.*?\b(doc|document|presentation|deck|slides|sheet|spreadsheet|dashboard)\b(?:\s+(?:called|about|on|for)\s+(.+?))?[.!?]*$/i);
   if (make) {
@@ -84,7 +84,7 @@ async function assistant(me, text, channel, owner) {
 function outline(kind, title) {
   if (kind === "slides") return [`# ${title}\n\nPrepared for ${nameOf(P.person)}`, "## Where we are\n\n- What's going well\n- What isn't", "## What we need to decide\n\n- The first choice\n- The second choice"];
   if (kind === "sheet") return [["Item", "Owner", "Amount"], ["First", "", "0"], ["Second", "", "0"], ["Total", "", "=SUM(C2:C3)"]].map((r) => JSON.stringify(r));
-  if (kind === "dashboard") return [{ show: "bars", of: "tokens_by_project", title: "Token budget used, by project" }, { show: "stat", of: "agent_changes", title: "Changes made by agents here" }].map((b) => JSON.stringify(b));
+  if (kind === "dashboard") return [{ show: "bars", of: "budget_by_project", title: "Budget spent, by project" }, { show: "stat", of: "agent_changes", title: "Changes made by agents here" }].map((b) => JSON.stringify(b));
   return [`# ${title}`, "One paragraph that says what this is for and what you want from the reader.", "## What we know", "- The facts, with where each came from", "## What we don't know yet", "- The open questions, and who's finding out"];
 }
 
@@ -126,7 +126,7 @@ async function atlas(text, thread) {
   if (/publish|ship|go live/i.test(text)) return say("Publishing takes a person, so I can't do it for you. If you're Victoria or Sam, use the Publish button at the top of this channel.");
   if (/token|spend|cost|usage|budget/i.test(text)) {
     const p = (await readAs(a, "desk.projects"))?.find((x) => x.id === "proj_kits"), t = p?.meters.tokens;
-    return say(t ? `Starter kits has used ${amount("tokens", t.used)} of ${amount("tokens", t.cap)}, or ${Math.round((t.used / t.cap) * 100)}%. We're charged before each piece of work, and we stop when it runs out. Resources has every project.` : "I can't see that budget.");
+    return say(t ? `Starter kits has used ${amount("tokens", t.used)}, which cost ${dollars(t.cost)}. With everything else, it has spent ${dollars(p.spent)} of its ${dollars(p.cap)} budget. We're charged before each piece of work, and we stop when the budget can't pay for it. Resources has every project.` : "I can't see that budget.");
   }
   return say("I'm following a script here, so I only know a few things. Try \"add a field for monitor size\", \"remove anything else\" or \"rename it to Welcome kits\". Your own assistant can tell you what's waiting for you.");
 }

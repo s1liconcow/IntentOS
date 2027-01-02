@@ -41,24 +41,33 @@ const PATHS = {
   rules: "M5 6a2 2 0 100-4 2 2 0 000 4zM5 14a2 2 0 100-4 2 2 0 000 4zM5 22a2 2 0 100-4 2 2 0 000 4zM19 10a2 2 0 100-4 2 2 0 000 4zM19 18a2 2 0 100-4 2 2 0 000 4zM7 4l10 4M7 12l10-4M7 12l10 4M7 20l10-4",
   doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6", slides: "M3 5h18v11H3zM12 16v4M8 20h8M8 9h6M8 12h4", sheet: "M4 4h16v16H4zM4 9h16M4 14.500h16M10 4v16", dashboard: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z",
   person: "M12 11a4 4 0 100-8 4 4 0 000 8zM4.500 21c0-4.500 3-7.500 7.500-7.500s7.500 3 7.500 7.500z", spark: "M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z", shield: "M12 3l8 3v6c0 4.500-3.200 7.800-8 9-4.800-1.200-8-4.500-8-9V6zM8.500 12l2.500 2.500 4.500-5",
-  hash: "M9 4L7 20M17 4l-2 16M4 9h16M3.500 15h16", plus: "M12 5v14M5 12h14", grow: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7", shrink: "M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6", close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7", reply: "M9 7L4 12l5 5M4 12h10a6 6 0 016 6v1",
+  bug: "M8 9a4 4 0 018 0v6a4 4 0 01-8 0zM12 5V3M8 11H4M8 15H4.500M16 11h4M16 15h3.500M9 6L7 4M15 6l2-2M12 10v9", rocket: "M12 3c4 3 5 7 4 12H8C7 10 8 6 12 3zM8 12l-3 4 3 1M16 12l3 4-3 1M10 18l2 3 2-3M12 9h.01",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3M13 14h3M8 17h3", scales: "M12 4v16M7 20h10M5 7h14M5 7l-3 7a3.500 3.500 0 006 0zM19 7l-3 7a3.500 3.500 0 006 0z", megaphone: "M4 10v4h3l9 5V5L7 10zM19 9a4 4 0 010 6M8 14l1 6h3l-1-4.500",
+  match: "M4 6h6v5H4zM14 13h6v5h-6zM10 8.500h3a2 2 0 012 2V13M4 16h6M14 7h6", wave: "M3 15c3 0 3-5 6-5s3 5 6 5 3-7 6-7M3 20h18", tag: "M4 4h8l8 8-8 8-8-8zM8.500 8.500h.01", alert: "M12 4l9 16H3zM12 10v4.500M12 17.300h.01",
+  desk: "M3 9h18v3H3zM5 12v8M19 12v8M14 12v5h5M9 9V5h6v4", hash: "M9 4L7 20M17 4l-2 16M4 9h16M3.500 15h16", plus: "M12 5v14M5 12h14", grow: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7", shrink: "M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6", close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7", reply: "M9 7L4 12l5 5M4 12h10a6 6 0 016 6v1",
+  ticket: "M3 8a2 2 0 002-2h14a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H5a2 2 0 00-2-2v-2a2 2 0 000-4zM14 6v2M14 11v2M14 16v2",
   yes: "M5 12.500l4.500 4.500L19 7.500", none: "M6 12h12", pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
   view: "M3 20h18M5 20V9l4-2v13M11 20V4l4 2v14M17 20v-9h2v9",
 };
 export const icon = (name, size = 20) => svg("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linejoin": "round", "stroke-linecap": "round", "aria-hidden": "true" }, svg("path", { d: PATHS[name] ?? PATHS.box }));
 
 export const money = (minor) => (minor / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: minor % 100 ? 2 : 0 });
-/** What the platform counts, and how to say it. Budgets are kept in the smallest unit: cents, tokens, MB-hours, core-seconds and MB. */
 const round = (n) => n.toLocaleString("en-US", { maximumFractionDigits: n < 10 ? 1 : 0 });
-const tokens = (n) => (n >= 1e9 ? `${round(n / 1e9)}B` : n >= 1e6 ? `${round(n / 1e6)}M` : n >= 1e3 ? `${round(n / 1e3)}K` : `${n}`);
+const tokens = (n) => (n >= 1e9 ? `${+(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${round(n / 1e6)}M` : n >= 1e3 ? `${round(n / 1e3)}K` : `${n}`);
+/** Budgets are kept in millionths of a dollar, because a token costs a few of them. */
+export const MICRO = 1e6;
+export const dollars = (micros) => (micros > 0 && micros < 10_000 ? "under 1\u00a2" : money(micros >= 1000 * MICRO ? Math.round(micros / MICRO) * 100 : Math.round(micros / 10_000)));
+/** What draws on a budget, and how to say how much. Each is counted in its smallest unit, and `per` is the one people talk in. */
 export const RESOURCES = {
-  dollars: { name: "Dollars", unit: 100, of: "dollars", say: (n) => money(n >= 1e5 ? Math.round(n / 100) * 100 : n) },
-  tokens: { name: "Tokens", unit: 1e6, of: "million tokens", say: (n) => `${tokens(n)} tokens` },
-  memory: { name: "Memory", unit: 1024, of: "GB-hours", say: (n) => `${round(n / 1024)} GB-hours` },
-  compute: { name: "Compute", unit: 3600, of: "processor hours", say: (n) => (n < 360 ? `${n} processor seconds` : `${round(n / 3600)} processor hours`) },
-  storage: { name: "Storage", unit: 1024, of: "GB", say: (n) => `${round(n / 1024)} GB` },
+  approved: { name: "Approved", say: money },
+  tokens: { name: "Tokens", unit: 1e6, per: "a million", say: (n) => `${tokens(n)} tokens` },
+  memory: { name: "Memory", unit: 1024, per: "a GB-hour", say: (n) => `${round(n / 1024)} GB-hours` },
+  compute: { name: "Compute", unit: 3600, per: "a processor hour", say: (n) => (n < 360 ? `${n} processor seconds` : `${round(n / 3600)} processor hours`) },
+  storage: { name: "Storage", unit: 1024, per: "a GB-month", say: (n) => `${round(n / 1024)} GB-months` },
 };
 export const amount = (resource, n) => RESOURCES[resource].say(n);
+/** "$3 a million", from the price of one of the smallest units. */
+export const priced = (resource, micros) => `${((micros * RESOURCES[resource].unit) / MICRO).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumSignificantDigits: 2 })} ${RESOURCES[resource].per}`;
 /** "4,800.00" to 480000, or null. */
 export function cents(typed) {
   const t = String(typed).replace(/[$,\s]/g, "");

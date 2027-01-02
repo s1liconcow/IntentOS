@@ -8,7 +8,7 @@ mod manifest;
 use abi::stack::app::types::{self, Value};
 use abi::stack::app::{tables, view};
 use anyhow::Result;
-pub use manifest::{CommandSpec, Creates, Manifest, Measure, Query};
+pub use manifest::{CommandSpec, Creates, Item, Manifest, Measure, Page, Query, Sends, Wrap};
 use rusqlite::types::ValueRef;
 use stack_cell::{Command, Db, Event, Logic, NewEvent, Rejection};
 use std::sync::Arc;

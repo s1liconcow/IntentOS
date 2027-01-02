@@ -1,4 +1,4 @@
-// The room: a corner office on the 52nd floor, painted once per size and theme.
+// The room: a corner office, painted once per size, theme and floor. Lower down, the nearer buildings stand taller.
 
 export const THEMES = {
   golden: { name: "Golden hour", sky: ["#3b2a4f", "#8c4a63", "#e58457", "#ffd19a"], sun: "#fff0cf", sunAt: [0.63, 0.5], haze: "#e9a27c", far: "#b06f74", near: "#2b1c33", lit: ["#ffd48a", "#ffb765"], litShare: 0.2, water: ["#f2a878", "#7d4a66"], frame: "#1c1420", ledge: ["#5a3626", "#2a1712"], shine: "#ffb27a" },
@@ -17,7 +17,8 @@ function random(seed) {
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => `rgb(${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * t)).join(",")})`;
 
-export function paint(canvas, theme) {
+export function paint(canvas, theme, floor = 52) {
+  const down = (52 - floor) / 18;
   const T = THEMES[theme], W = innerWidth, H = innerHeight, scale = Math.min(devicePixelRatio || 1, 2);
   canvas.width = W * scale;
   canvas.height = H * scale;
@@ -80,7 +81,8 @@ export function paint(canvas, theme) {
     let x = -unit;
     while (x < W + unit) {
       const w = unit * (0.7 + r() * 1.1), gap = row < 3 ? r() * unit * 0.7 : r() * unit * 1.3;
-      const tall = r() < 0.16, h = unit * (tall ? 4.4 + r() * 3 : 1.3 + r() * 2.5) * (1 - near * 0.22), y = base - h;
+      const tall = r() < 0.16, h = unit * (tall ? 4.4 + r() * 3 : 1.3 + r() * 2.5) * (1 - near * 0.22) * (1 + down * near * 1.15), y = base - h;
+      const q = random(row * 9973 + Math.round(x * 7)); // its windows, so that the rest of the city is the same from every floor
       const sunRight = x + w / 2 < sx;
       c.fillStyle = fall(0, y, 0, base + 40, wall, mix(T.haze, T.near, 0.25 + near * 0.6));
       c.fillRect(x, y, w, H - y);
@@ -100,9 +102,9 @@ export function paint(canvas, theme) {
       }
       const px = Math.max(2.6, unit * 0.12), py = px * 1.5;
       for (let wy = y + py; wy < Math.min(base + unit * 3, H); wy += py) for (let wx = x + px * 0.7; wx < x + w - px * 0.6; wx += px * 1.35) {
-        if (r() > T.litShare * (0.5 + near * 0.7)) continue;
-        c.fillStyle = T.lit[r() < 0.7 ? 0 : 1];
-        c.globalAlpha = 0.35 + r() * 0.6;
+        if (q() > T.litShare * (0.5 + near * 0.7)) continue;
+        c.fillStyle = T.lit[q() < 0.7 ? 0 : 1];
+        c.globalAlpha = 0.35 + q() * 0.6;
         c.fillRect(wx, wy, px * 0.62, py * 0.5);
       }
       c.globalAlpha = 1;

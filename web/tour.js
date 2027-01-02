@@ -2,7 +2,8 @@
 // so what it shows, refusals included, is what the platform did.
 import { $, draw, el } from "./ui.js";
 import { DESK, P, actAs, appOf, changed, health, run } from "./platform.js";
-import { closeWindow, layout, solo, windows } from "./os.js";
+import { closeWindow, enter, layout, shown, solo } from "./os.js";
+import { handOver, isWorking } from "./benches.js";
 import { APP, story } from "./story.js";
 import { inspect } from "./parts.js";
 import { openApp } from "./thin.js";
@@ -13,8 +14,9 @@ import { REQUESTS, chat, showChat } from "./chat.js";
 import { review } from "./checks.js";
 
 const ROOT = "msg_storya00", YOU = "person_victoria", LENA = "person_lena";
+const bug = () => P.cases.find((c) => c.app === "app_hunt");
 const live = () => { const a = appOf(APP); return !!a?.live && a.live_version === a.draft_version; };
-const win = (...ids) => ids.map((id) => windows.get(id)).find((w) => w && !w.min)?.node;
+const win = (...ids) => ids.map(shown).find(Boolean)?.node;
 const fresh = (id, open) => { closeWindow(id); return open(); };
 /** A deal Lena owns that's waiting for someone to sign it off. */
 function lenasDeal() {
@@ -38,6 +40,13 @@ const STEPS = [
     text: () => [`The agent forge-07 ${appOf(APP) ? "wrote this one" : "is writing one"} from Nadia's request. It's a thin app: a short description of its fields and steps, with no code of its own. That makes it cheap to change and cheap to throw away.`],
     wait: () => !appOf(APP) && "forge-07 is still writing it.",
     act: () => appOf(APP) && { label: "See what the agent wrote", go: () => inspect(APP, !live()) } },
+  { title: "Apps that do real work", part: "apps", at: () => win("app_hunt"), open: () => bug() && fresh("app_hunt", () => openApp("app_hunt")),
+    text: () => ["Each department has its own floor, with its own apps. This is Engineering, where customers are being charged a late fee too early and nobody knows which of 22 changes did it.",
+      "An agent decides what to try. A fixed program, which the agent can't change, runs it and says what's still wrong. Nobody can sign the repair off until that says nothing is.",
+      ...(bug() && !bug().findings ? ["tracer-09 found it: the change that gave rail customers more time also moved everyone's last free day. The repair passes all 8 tests, and it's waiting for someone to sign it off."] : [])],
+    look: () => win("app_hunt")?.querySelector(".status"),
+    wait: () => bug() && isWorking(bug().id) && "tracer-09 is hunting for it. You can carry on.",
+    act: () => bug()?.findings > 0 && !isWorking(bug().id) && { label: "Hand it to tracer-09", go: () => { handOver(P.records.find((r) => r.id === bug().id), "hunt"); } } },
   { title: "Everyone has an identity", part: "identity", at: () => win("app_hr"), open: () => appOf("app_hr") && fresh("app_hr", () => openApp("app_hr")),
     text: () => ["People and agents are in one directory, and each signs every request with their own key.",
       "An agent always acts for a named person, and can't do more than that person may. You have one of your own: Wren, your chief of staff, is in the chat under Yours."],
@@ -54,14 +63,14 @@ const STEPS = [
     look: () => [...(win("app_crm")?.querySelectorAll(".card") ?? [])].find((c) => c.querySelector("h4").textContent.trim() === lenasDeal()?.deal.title),
     leave: () => P.person !== YOU && actAs(YOU) },
   { title: "Everything has a budget", part: "policy", at: () => win("pulse"), open: () => P.projects.length && fresh("pulse", openResources),
-    text: () => ["Each project has its own budget for dollars, tokens, memory, compute and storage. An agent's work is charged before it starts, so when a budget runs out, the work stops.",
-      "Search rebuild has nearly used up its tokens. You or Finance can raise it here."] },
+    text: () => ["Each project has one budget, in dollars. What people approve comes out of it, and so do the tokens, memory, compute and storage that work uses. Work is charged before it starts, so when a budget can't pay, the work stops.",
+      "Search rebuild has nearly spent its budget, and more than half went on tokens. You or Finance can raise it here."] },
   { title: "One record of everything", part: "data", at: () => win("artifacts"), open: () => P.artifacts.some((a) => a.id === "art_onboarding") && fresh("artifacts", () => openArtifact("art_onboarding")),
     text: () => ["People and agents work on the same documents, but agents can only suggest changes. scribe-12 has two here, waiting for a person.",
       "Everything is saved in one shared record. The small icon beside most things shows whether a person or an agent made it, and everything that's happened to it since."],
     look: () => win("artifacts")?.querySelector(".proposal") },
   { title: "You decide what goes live", part: "ask", at: () => win(`${APP}:draft`, APP), open: () => { story.fast = true; return appOf(APP) && openApp(APP, !live()); },
-    text: () => (live() ? ["Starter kits is live for the whole company. It has its own place on the dock, and every rule you've seen already applies to it."]
+    text: () => (live() ? ["Starter kits is live for the whole company. It has its own place on the People floor, and every rule you've seen already applies to it."]
       : ["The agents check the app against the rules and try to break it, but they can't publish it. Nadia can't either, because she asked for it. You can."]),
     wait: () => !live() && !story.done && "The agents are still checking it.",
     act: () => !live() && story.done && appOf(APP) && { label: "Publish Starter kits", main: true, go: async () => {
@@ -100,6 +109,7 @@ export function endTour() {
   seen(true);
   document.body.classList.remove("touring", "chatting");
   ring.hidden = card.hidden = true;
+  enter("exec");
   layout();
   openWelcome();
   changed();
@@ -110,6 +120,7 @@ function go(n) {
   Object.assign(tour, { at: n, opened: false, said: null, busy: false, looked: null });
   if (n > 0) story.held = false;
   document.body.classList.toggle("chatting", !!STEPS[n].chat);
+  if (n === 0) enter("exec");
   if (!STEPS[n].open) solo();
   drawTour();
   if (STEPS[n].chat) requestAnimationFrame(() => { toEnd(); });

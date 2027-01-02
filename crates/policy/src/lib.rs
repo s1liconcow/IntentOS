@@ -33,9 +33,8 @@ pub struct Session {
     pub place: String,
     /// Changes the principal made in this cell in the last second.
     pub recent: i64,
-    /// What the command measures out, if it does.
-    pub amount: i64,
-    pub unit: String,
+    /// What the command would cost, in millionths of a dollar, if it uses anything.
+    pub cost: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -197,7 +196,7 @@ impl Engine {
         let action = uid(&json!({ "type": "Action", "id": action }))?;
         let context = json!({
             "now": s.now, "has_job": s.has_job, "device_attested": s.device_attested, "verified_age": s.verified_age, "policy_age": s.policy_age,
-            "place": s.place, "recent": s.recent, "amount": s.amount, "unit": s.unit,
+            "place": s.place, "recent": s.recent, "cost": s.cost,
         });
         let context = Context::from_json_value(context, Some((&self.schema, &action)))?;
         let request = Request::new(uid(&principal(who))?, action, uid(&r)?, context, Some(&self.schema))?;
@@ -276,7 +275,7 @@ mod tests {
             json!({ "type": "PurchaseOrder", "id": "po_1",
                     "attrs": { "requested_by": { "__entity": principal(by) }, "cost_center": "platform", "amount": amount } })
         };
-        let ok = Session { now: 0, has_job: false, device_attested: true, verified_age: 0, policy_age: 5, place: "office".into(), recent: 0, amount: 0, unit: String::new() };
+        let ok = Session { now: 0, has_job: false, device_attested: true, verified_age: 0, policy_age: 5, place: "office".into(), recent: 0, cost: 0 };
         let ask = |who, what, on: &Value, s: &Session| {
             let a = e.ask(who, what, on, s).unwrap();
             (a.allow, a.because.join(","))
@@ -321,14 +320,14 @@ mod tests {
             { "uid": { "type": "Team", "id": "eng" }, "attrs": {}, "parents": [] },
         ]);
         let e = Engine::load(1, include_str!("../../../policy/schema.cedarschema"), include_str!("../../../policy/live.cedar"), people).unwrap();
-        let s = |amount: i64, recent: i64| Session {
-            now: 0, has_job: false, device_attested: true, verified_age: 0, policy_age: 0, place: "datacenter".into(), recent, amount, unit: "tokens".into(),
+        let s = |cost: i64, recent: i64| Session {
+            now: 0, has_job: false, device_attested: true, verified_age: 0, policy_age: 0, place: "datacenter".into(), recent, cost,
         };
-        let meter = json!({ "cap": 100, "used": 90 });
-        let project = |cc: &str| json!({ "type": "Project", "id": "proj_x", "attrs": { "cost_center": cc, "tokens": meter, "memory": meter, "compute": meter, "storage": meter } });
+        let prices = json!({ "tokens": 3, "memory": 5, "compute": 14, "storage": 22 });
+        let project = |cc: &str| json!({ "type": "Project", "id": "proj_x", "attrs": { "cost_center": cc, "budget_left": 10, "prices": prices } });
         let ask = |on: &Value, s: Session| { let a = e.ask("agent_pip", "use_resource", on, &s).unwrap(); (a.allow, a.because.join(",")) };
         assert_eq!(ask(&project("platform"), s(10, 0)), (true, "agent.use".into()));
-        assert_eq!(ask(&project("platform"), s(11, 0)), (false, "budget.tokens".into()));
+        assert_eq!(ask(&project("platform"), s(11, 0)), (false, "budget.work".into()));
         assert_eq!(ask(&project("platform"), s(1, 3)), (false, "agent.rate".into()));
         assert_eq!(ask(&project("sales"), s(1, 0)), (false, "".into()));
         let record = |amount: i64, left: i64, total: i64| json!({ "type": "Record", "id": "rec_1", "attrs": { "app": "app_kits", "owner": { "__entity": principal("person_ada") },
@@ -336,7 +335,7 @@ mod tests {
         let auto = |r: Value| { let a = e.ask("person_ada", "auto_approve", &r, &s(0, 0)).unwrap(); (a.allow, a.because.join(",")) };
         assert_eq!(auto(record(150_000, 150_000, 350_000)), (true, "auto.small".into()));
         assert_eq!(auto(record(150_001, 900_000, 0)), (false, "".into()));
-        assert_eq!(auto(record(150_000, 149_999, 0)), (false, "budget.dollars".into()));
+        assert_eq!(auto(record(150_000, 149_999, 0)), (false, "budget.approve".into()));
         assert_eq!(auto(record(150_000, 900_000, 350_001)), (false, "auto.person_total".into()));
         let list = outlines(include_str!("../../../policy/schema.cedarschema"), include_str!("../../../policy/live.cedar")).unwrap();
         let find = |id: &str| list.iter().find(|o| o.id == id).unwrap();

@@ -156,6 +156,7 @@ pub fn edit(p: &Json) -> Result<Vec<NewEvent>, Rejection> {
     let (a, k, stage) = (str_of(&r, "app")?, str_of(&r, "kind")?, str_of(&r, "stage")?);
     let m = live(a)?;
     let kind = m.kind(k).map_err(broken)?;
+    if kind.engine.is_some() { return Err(broken("change this case through its calculation")); }
     if !kind.steps.iter().any(|s| s.from == stage) {
         return Err(broken("this record is final"));
     }
@@ -207,7 +208,7 @@ pub fn compatible(a: &Json, next: &Manifest) -> Result<(), Rejection> {
     let Some(old) = a["live"].as_str() else { return Ok(()) };
     for k in Manifest::parse(old).map_err(broken)?.kinds {
         let n = next.kind(&k.id).map_err(broken)?;
-        if k.amount != n.amount
+        if k.engine != n.engine || k.amount != n.amount
             || k.title != n.title
             || k.stages[0] != n.stages[0]
             || k.stages.iter().any(|s| !n.stages.contains(s))

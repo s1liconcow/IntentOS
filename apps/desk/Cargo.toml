@@ -13,6 +13,7 @@ rhai = { version = "1.28.1", default-features = false, features = ["std", "no_ti
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.11.0"
+stack-engines = { path = "../../crates/engines" }
 wit-bindgen = { version = "0.64.1", default-features = false, features = ["macros", "realloc", "std"] }
 
 [profile.release]

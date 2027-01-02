@@ -32,14 +32,20 @@ CREATE TABLE project (                       -- what budgets belong to
   name        TEXT    NOT NULL,
   cost_center TEXT    NOT NULL,
   app_id      TEXT    UNIQUE,                -- the app whose records it pays for
-  earns       INTEGER NOT NULL CHECK (earns IN (0, 1))  -- its records bring money in, so they draw on nothing
+  earns       INTEGER NOT NULL CHECK (earns IN (0, 1)),  -- its records bring money in, so they draw on nothing
+  cap         INTEGER NOT NULL CHECK (cap >= 0)  -- its whole budget, in millionths of a dollar
 ) STRICT, WITHOUT ROWID;
 
-CREATE TABLE meter (                         -- one budget of one project
+CREATE TABLE price (                         -- what work costs
+  resource TEXT PRIMARY KEY CHECK (resource IN ('tokens','memory','compute','storage')),
+  micros   INTEGER NOT NULL CHECK (micros > 0)  -- for one token, MB-hour, core-second or MB kept for a month
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE meter (                         -- where a project's budget went
   project_id TEXT    NOT NULL REFERENCES project (project_id),
-  resource   TEXT    NOT NULL CHECK (resource IN ('dollars','tokens','memory','compute','storage')),
-  cap        INTEGER NOT NULL CHECK (cap >= 0),
-  used       INTEGER NOT NULL CHECK (used >= 0),  -- cents, tokens, MB-hours, core-seconds, MB
+  resource   TEXT    NOT NULL CHECK (resource IN ('approved','tokens','memory','compute','storage')),
+  used       INTEGER NOT NULL CHECK (used >= 0),  -- cents, tokens, MB-hours, core-seconds, MB-months
+  cost       INTEGER NOT NULL CHECK (cost >= 0),  -- millionths of a dollar, at the price on the day
   PRIMARY KEY (project_id, resource)
 ) STRICT, WITHOUT ROWID;
 
@@ -146,4 +152,26 @@ CREATE TABLE prompt (
   field TEXT NOT NULL,
   brief TEXT NOT NULL,
   answer TEXT
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE work (                          -- a record that an engine works on
+  record_id TEXT PRIMARY KEY REFERENCES record (record_id),
+  engine    TEXT    NOT NULL,
+  version   INTEGER NOT NULL CHECK (version > 0),
+  input     TEXT    NOT NULL CHECK (json_valid(input)),   -- what people and agents change
+  output    TEXT    NOT NULL CHECK (json_valid(output)),  -- what the engine made of it
+  findings  INTEGER NOT NULL CHECK (findings >= 0),       -- while there are any, nobody can sign it off
+  worked_by TEXT    NOT NULL                 -- the person who answers for the last change
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE step (                          -- each thing that was tried, and what the engine said
+  record_id  TEXT    NOT NULL REFERENCES work (record_id),
+  n          INTEGER NOT NULL,               -- the version it made
+  actor      TEXT    NOT NULL,
+  acting_for TEXT,
+  done_at    INTEGER NOT NULL,
+  note       TEXT    NOT NULL,
+  said       TEXT    NOT NULL,
+  findings   INTEGER NOT NULL,
+  PRIMARY KEY (record_id, n)
 ) STRICT, WITHOUT ROWID;

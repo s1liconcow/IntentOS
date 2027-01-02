@@ -6,11 +6,13 @@ import { origin } from "./origin.js";
 import { arrange } from "./assist.js";
 import { closeWindow, openWindow, retitle, windows } from "./os.js";
 import { publishButton } from "./chat.js";
+import { spaceOf } from "./spaces.js";
 import { openOrders } from "./windows.js";
 import { btn, choose, delegate, field as label, schedule, workersFor } from "./jobs.js";
 import { application, boardHTML, download } from "./public.js";
 import { openForge } from "./forge.js";
 import { commandButton, inspect, receiptOf, sheet } from "./parts.js";
+import { bench, benchKey, choose as chooseCase } from "./benches.js";
 
 const formState = new Map(); // what someone is typing, by app, so that a new draft doesn't lose it
 
@@ -18,7 +20,7 @@ export function openApp(id, preview = false) {
   const a = appOf(id), m = (preview ? a?.draft : a?.live) ?? a?.draft;
   if (!m) return;
   const key = preview ? `${id}:draft` : id;
-  return openWindow(key, { title: m.name, glyph: m.icon, accent: m.accent, wide: 1 }, (w) => {
+  return openWindow(key, { title: m.name, glyph: m.icon, accent: m.accent, wide: 1, space: preview ? null : spaceOf(m) }, (w) => {
     const banner = el("div", { className: "banner" }), tabs = el("div", { className: "tabs", aria: { role: "tablist" } }), content = el("div", { className: "content" });
     const state = { view: 0, adding: false, before: null };
     const filter = el("div", { className: "tools-row" });
@@ -91,7 +93,7 @@ function update(w, id, preview, state, box) {
   const rows = all.filter((r) => (!state.stage || r.stage === state.stage) &&
     [r.title, nameOf(r.owner), ...Object.values(r.fields).map(display)].join(" ").toLowerCase().includes(state.search.toLowerCase().trim()));
   const waiting = [...P.pending.values()].filter((p) => p.place === id);
-  draw(box.content, [view, kind, rows, state.editing?.id, state.stage, adding, isDraft, waiting, P.person, view.type === "directory" && P.principals, a.version, m.links], () => [
+  draw(box.content, [view, kind, rows, state.editing?.id, state.stage, adding, isDraft, waiting, P.person, view.type === "directory" && P.principals, a.version, m.links, view.type === "bench" && benchKey(id)], () => [
     adding && kind && form(id, kind, m, isDraft, state, again),
     ...waiting.map((p) => el("p", { className: "waiting", aria: { role: "status" } }, el("b", {}, p.what), ` ${p.why}`)),
     !rows.length && all.length ? el("p", { className: "empty" }, "No matches. Change the search or stage filter.") :
@@ -101,6 +103,9 @@ function update(w, id, preview, state, box) {
 }
 
 // ---------- the form
+
+/** An engine works out its own amount, so nobody's asked for it. */
+const asked = (kind) => kind.fields.filter((f) => !kind.engine || f.id !== kind.amount);
 
 function form(id, kind, m, isDraft, state, again) {
   const key = [P.person, id, kind.id, state.editing?.id].join("/"), editing = state.editing;
@@ -138,7 +143,7 @@ function form(id, kind, m, isDraft, state, again) {
   const submit = async (e) => {
     e.preventDefault();
     const fields = Object.create(null);
-    for (const f of kind.fields) {
+    for (const f of asked(kind)) {
       const v = (typed[f.id] ?? "").trim();
       if (!v) continue;
       fields[f.id] = f.type === "money" ? cents(v) : f.type === "number" ? Number(v) : v;
@@ -146,7 +151,7 @@ function form(id, kind, m, isDraft, state, again) {
     }
     if (isDraft) { error.textContent = "This is a draft. Once someone publishes it, this button will work."; return; }
     if (!fields[kind.title]) { error.textContent = "Enter a name for this record."; return; }
-    const body = { app: id, kind: kind.id, cost_center: whois(P.person).cost_center, amount: kind.amount ? fields[kind.amount] : 0, fields: JSON.stringify(fields) };
+    const body = { app: id, kind: kind.id, cost_center: whois(P.person).cost_center, amount: kind.amount ? fields[kind.amount] ??= 0 : 0, fields: JSON.stringify(fields) };
     const later = e.submitter?.value === "later";
     const r = editing ? await run(DESK, "desk.edit", { record: editing.id, revision: String(editing.revision), fields: body.fields }, { what: "Save changes", place: id })
       : later ? await delegate(worker.value, "Add " + fields[kind.title].slice(0, 180), "desk.create", body, timer.read(), id)
@@ -157,12 +162,14 @@ function form(id, kind, m, isDraft, state, again) {
     state.editing = null;
     again();
     if (editing || later) return;
+    chooseCase(id, `rec_${r.id.slice(4)}`);
+    if (kind.engine) return;
     // If the first thing it needs is approval, their assistant takes it from here.
     const first = kind.steps?.find((s) => s.approve && s.from === kind.stages[0]);
     if (first) arrange(`rec_${r.id.slice(4)}`, first.to, r.receipt.as);
   };
   const allow = !editing && !isDraft && worker.options.length > 0 && (id !== "app_hr" || kind.id === "leave");
-  return el("form", { className: "form", onsubmit: submit }, ...kind.fields.map(field),
+  return el("form", { className: "form", onsubmit: submit }, ...asked(kind).map(field),
     invitation && el("p", { className: "soft prose" }, `Question details are locked. ${nameOf(invitation.reviewer)} responds in People → Reviews.`),
     el("div", { className: "send" }, el("button", { className: "primary" }, editing ? "Save changes" : `Add ${kind.name.toLowerCase()}`), error),
     allow && el("details", { className: "prose" }, el("summary", {}, "Delegate this record"),
@@ -200,6 +207,7 @@ function card(r, kind, m, id) {
 const nothing = (kind) => el("p", { className: "empty" }, `${nameOf(P.person)} can't see any ${kind.name.toLowerCase()} records here. ${kind.amount ? "Try acting as someone else, or add one." : "Add one, or try acting as someone else."}`);
 
 const LOOKS = {
+  bench: (rows, kind, m, id) => bench(rows, kind, m, id, { steps, origin, nothing }),
   board(rows, kind, m, id, filter) {
     if (!rows.length) return nothing(kind);
     return el("div", { className: "board" }, ...kind.stages.filter((s) => !filter || s === filter).map((stage) => {
@@ -259,7 +267,7 @@ function actions(r, kind, id) {
   })), r);
   const role = id === "app_hr" && r.kind === "role" && r.approved_by && ["Open", "Interviewing"].includes(r.stage);
   const release = role || id === "app_incidents" && r.fields.public;
-  const canEdit = r.may["desk.edit"]?.allow && kind.steps?.some((s) => s.from === r.stage)
+  const canEdit = !kind.engine && r.may["desk.edit"]?.allow && kind.steps?.some((s) => s.from === r.stage)
     && (!r.approved_by || ["app_crm", "app_kits", "app_contracts"].includes(id));
   return [
     canEdit && btn("Edit", edit),

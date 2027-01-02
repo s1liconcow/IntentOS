@@ -136,6 +136,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "stack-engines",
  "wit-bindgen",
 ]
 
@@ -469,6 +470,14 @@ dependencies = [
  "autocfg",
  "static_assertions",
  "version_check",
+]
+
+[[package]]
+name = "stack-engines"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

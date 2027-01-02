@@ -12,6 +12,9 @@ pub struct Manifest {
     pub tagline: String,
     pub icon: String,
     pub accent: String,
+    /// The workspace it belongs in. It decides where the app is found, and nothing about who may use it.
+    #[allow(dead_code)]
+    pub team: Option<String>,
     pub kinds: Vec<Kind>,
     pub views: Vec<View>,
     #[serde(default)]
@@ -26,6 +29,8 @@ pub struct Kind {
     pub title: String,
     /// The money field that policy judges, if there is one.
     pub amount: Option<String>,
+    /// The calculation that works on each record, by name. An app picks one of ours and can't bring its own.
+    pub engine: Option<String>,
     pub fields: Vec<Field>,
     pub stages: Vec<String>,
     #[serde(default)]
@@ -64,7 +69,7 @@ pub struct View {
 }
 #[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub enum Look { Board, Table, Calendar, Directory }
+pub enum Look { Board, Table, Calendar, Directory, Bench }
 /// Offers to start something in another app, filled in from this record. The person still sends it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,6 +96,7 @@ impl Manifest {
         let m: Manifest = serde_json::from_str(text).map_err(|e| format!("the manifest isn't valid: {e}"))?;
         label("the app's name", &m.name)?;
         word("icon", &m.icon)?;
+        m.team.as_deref().map_or(Ok(()), |t| word("team", t))?;
         let hex = m.accent.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
         if !hex {
             return Err("accent must be a color such as #7fc4c0".into());
@@ -105,6 +111,7 @@ impl Manifest {
         for v in &m.views {
             label("a view's title", &v.title)?;
             match &v.kind {
+                Some(k) if v.r#type == Look::Bench && m.kind(k)?.engine.is_none() => return Err(format!("the view {} needs a kind with an engine", v.title)),
                 Some(k) => {
                     let kind = m.kind(k)?;
                     if v.r#type == Look::Calendar && !kind.fields.iter().any(|f| f.r#type == Type::Date && !f.optional) {
@@ -174,6 +181,15 @@ impl Kind {
                 return Err(format!("{} involves money, so it needs a step that someone else approves", self.name));
             }
         }
+        if let Some(e) = &self.engine {
+            if !stack_engines::ENGINES.contains(&e.as_str()) {
+                return Err(format!("there's no engine called {e}"));
+            }
+            // What an engine finds only matters if someone has to sign the record off.
+            if !self.signs_off(&self.stages[0]) {
+                return Err(format!("{} uses an engine, so it needs an approval from its first stage", self.name));
+            }
+        }
         for s in &self.steps {
             label("a step's label", &s.label)?;
             if !self.stages.contains(&s.from) || !self.stages.contains(&s.to) || s.from == s.to {
@@ -227,6 +243,11 @@ impl Kind {
         }
         let title = fields[&self.title].as_str().unwrap_or_default().trim().to_string();
         Ok((title, self.amount.as_ref().map_or(0, |a| fields[a].as_i64().unwrap_or(0))))
+    }
+
+    /// Whether a record at this stage is waiting for someone's approval.
+    pub fn signs_off(&self, stage: &str) -> bool {
+        self.steps.iter().any(|s| s.approve && s.from == stage)
     }
 
     pub fn step(&self, from: &str, to: &str, approving: bool) -> Result<(), String> {
@@ -284,6 +305,9 @@ mod tests {
         assert!(bad(|m| { let s = m["kinds"][0]["steps"].as_array_mut().unwrap(); s.push(json!({ "from": "Sent", "to": "Approved", "label": "Skip" })) }).contains("needs an approval"));
         assert!(bad(|m| m["kinds"][0]["title"] = json!("nope")).contains("must be named"));
         assert!(bad(|m| m["accent"] = json!("red;}")).contains("accent"));
+        assert!(bad(|m| m["kinds"][0]["engine"] = json!("nope")).contains("no engine"));
+        assert!(bad(|m| m["views"][0]["type"] = json!("bench")).contains("with an engine"));
+        assert!(bad(|m| { m["kinds"][0]["engine"] = json!("quote"); m["kinds"][0]["stages"] = json!(["New", "Asked", "Approved", "Sent"]) }).contains("from its first stage"));
         assert!(bad(|m| m["views"][0]["kind"] = json!("nope")).contains("no kind"));
     }
 

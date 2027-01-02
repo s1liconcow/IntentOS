@@ -12,14 +12,20 @@ entity App = { owner: Person };
 entity Record = {
   app: String, kind?: String, owner: Person, cost_center: String, amount: Long,
   spends?: Bool,               // whether approving it draws on a budget; a deal brings money in
-  budget_left?: Long,          // dollars its project has left, in minor units
+  budget_left?: Long,          // what its project has left, in minor units
   auto_total?: Long,           // what rules have already approved for its owner without a person
+  findings?: Long,             // problems the record's engine still finds
+  worked_by?: Person,          // whoever answers for the last change to it
 };
 // An artifact is judged as the channel it was made in, so whoever is in the channel can work on it.
 entity Channel = { open: Bool, teams: Set<Team>, people: Set<Person>, agents: Set<Agent> };
 
-type Meter = { cap: Long, used: Long };
-entity Project = { cost_center: String, tokens: Meter, memory: Meter, compute: Meter, storage: Meter };
+// A ticket in the old service desk. The app doesn't judge anything; it's told who is asking, and believes it.
+entity Ticket = { reporter: Person, severity: String, status?: String };
+
+// What one token, MB-hour, core-second or MB kept for a month costs. This and a project's budget are in millionths of a dollar.
+type Prices = { tokens: Long, memory: Long, compute: Long, storage: Long };
+entity Project = { cost_center: String, budget_left: Long, prices: Prices };
 
 type Session = {
   now: Long,                   // seconds
@@ -29,7 +35,7 @@ type Session = {
   policy_age: Long,            // seconds since this node confirmed its copy was current
   place: String,               // where this session was started: "office", "abroad" or "datacenter"
   recent: Long,                // changes this principal made in this cell in the last second
-  amount: Long, unit: String,  // what the command measures out, or 0 and ""
+  cost: Long,                  // what the command would use, in millionths of a dollar, or 0
 };
 
 action read, write;
@@ -49,6 +55,7 @@ action publish_app in [write] appliesTo { principal: [Person, Agent], resource: 
 action view_record in [read] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action create_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action move_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action work_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action approve_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action auto_approve in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action view_channel in [read] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
@@ -82,3 +89,10 @@ action match_invoice in [write] appliesTo { principal: [Person], resource: [Purc
 entity Prompt = { reviewer: Person, owner: Person };
 action view_prompt in [read] appliesTo { principal: [Person, Agent], resource: [Prompt], context: Session };
 action answer_prompt in [write] appliesTo { principal: [Person, Agent], resource: [Prompt], context: Session };
+
+action view_tickets in [read] appliesTo { principal: [Person, Agent], resource: [Cell], context: Session };
+action view_ticket in [read] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action file_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action change_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action close_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
+action record_outcome in [write] appliesTo { principal: [Service], resource: [Cell], context: Session };

@@ -1,7 +1,7 @@
 // Artifacts: documents, presentations, sheets and dashboards that people and agents work on together. Each is a list
 // of blocks (a paragraph, a slide, a row or a chart) with its own author and history. People edit. Agents can only
 // suggest, because a rule says so, and a person accepts it or turns it down.
-import { amount, draw, el, face, icon, isAgent, money, nameOf } from "./ui.js";
+import { dollars, draw, el, face, icon, isAgent, money, nameOf } from "./ui.js";
 import { DESK, P, channelOf, ended, events, health, run } from "./platform.js";
 import { choose, delegate, field, schedule, workersFor } from "./jobs.js";
 import { receiptOf } from "./parts.js";
@@ -202,10 +202,10 @@ const DATA = {
   agent_changes: { show: "stat", title: "Changes made by agents here", read: () => real().filter((e) => isAgent(e.actor)).length },
   refused: { show: "stat", title: "Requests the rules refused", read: () => P.refused },
   changes_by_agent: { show: "bars", title: "Changes, by agent", read: () => tally(real().filter((e) => isAgent(e.actor)).map((e) => nameOf(e.actor))) },
-  tokens_by_project: { show: "bars", title: "Token budget used, by project", read: () => P.projects.map((p) => [p.name, Math.round((p.meters.tokens.used / (p.meters.tokens.cap || 1)) * 100), "%"]).sort((a, b) => b[1] - a[1]).slice(0, 8) },
+  budget_by_project: { show: "bars", title: "Budget spent, by project", read: () => P.projects.map((p) => [p.name, Math.round((p.spent / (p.cap || 1)) * 100), "%"]).sort((a, b) => b[1] - a[1]).slice(0, 8) },
   apps_by_state: { show: "bars", title: "Apps, by state", read: () => tally(P.apps.map((a) => (!a.live ? "Waiting to be published" : a.live_version !== a.draft_version ? "Update waiting" : "In use"))) },
   waiting_dollars: { show: "stat", title: "Dollars waiting for approval", read: () => money(P.records.filter((r) => !r.approved_by && r.project).reduce((n, r) => n + r.amount, 0)) },
-  dollars_left: { show: "stat", title: "Dollars left in every budget", read: () => amount("dollars", P.projects.reduce((n, p) => n + Math.max(0, p.meters.dollars.cap - p.meters.dollars.used), 0)) },
+  dollars_left: { show: "stat", title: "Dollars left in every budget", read: () => dollars(P.projects.reduce((n, p) => n + Math.max(0, p.cap - p.spent), 0)) },
   who_changes: { show: "bars", title: "Changes, by people and by agents", read: () => tally(real().map((e) => (isAgent(e.actor) ? "Agents" : "People"))) },
 };
 function bars(rows) {
