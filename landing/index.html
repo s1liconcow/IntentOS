@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>intentos</title>
+<meta name="claude:search" content="Landing page for intentos, a shared workplace where people and AI agents get work done on one layer of identity, policy and data. Shows a cutaway office tower at sunset with an app on each floor, a try-it panel where different people and agents attempt to publish an app, a list of the SaaS tools that small agent-written apps can replace, how an unchanged 2014 program is brought in, and what works today. Product website, marketing home page.">
+<meta name="description" content="People and agents work in one place. Agents write small apps for each job, and every app runs on the same identity, policy and data.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233b2a4f'/%3E%3Cpath d='M9 25V7h14v18' fill='%23ffb27a'/%3E%3Cpath d='M12 11h8M12 16h8M12 21h8' stroke='%232b1c33' stroke-width='2.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Marcellus&display=swap">
+<style>
+:root { color-scheme: dark; --plum: #241a2c; --lift: #382840; --line: #594560; --ink: #f8eee8; --soft: #cdbbc4; --peach: #ffb27a; --pale: #ffe3d1; --rose: #7d3f5a; --good: #8fd6b4; --bad: #ff9b8a; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--plum); color: var(--ink); font: 17px/1.55 "Hanken Grotesk", system-ui, sans-serif; overflow-x: clip; }
+h1, h2 { font-family: Marcellus, Georgia, serif; font-weight: 400; line-height: 1.08; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(38px, 4.6vw, 58px); }
+h2 { font-size: clamp(31px, 3.4vw, 44px); max-width: 21ch; }
+h3 { font-size: 20px; line-height: 1.3; margin: 0; font-weight: 600; }
+p, ul, ol, dl, dd, figure { margin: 0; padding: 0; } ul, ol { list-style: none; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: 4px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--peach); outline-offset: 3px; }
+.band { padding: clamp(56px, 7vw, 104px) max(5vw, 18px); }
+.in { max-width: 1200px; margin: auto; }
+.pale { --ink: #2b1c33; --soft: #6a4a5b; --line: #dfb7a4; background: var(--pale); color: var(--ink); }
+.pale :focus-visible { outline-color: var(--rose); }
+.rose { --soft: #f3d5d2; --line: #a8687f; background: var(--rose); }
+.lead { color: var(--soft); max-width: 60ch; margin-top: 18px; }
+.small { font-size: 14.5px; color: var(--soft); }
+.go { display: inline-flex; align-items: center; min-height: 50px; padding: 8px 24px; border-radius: 9px; background: var(--peach); color: #2a1512; font-weight: 600; text-decoration: none; }
+.go:hover { background: #ffc596; }
+.two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(28px, 5vw, 72px); align-items: center; }
+
+/* The first screen: a building cut open at sunset. */
+#top { position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(#2d2040, #4b2e4a 38%, #7d405b 70%, #b8604f 82%, #ffb27a); padding: 0 max(5vw, 18px); }
+#city { position: absolute; inset: auto 0 0; width: 100%; height: 62%; z-index: -1; }
+#top nav { max-width: 1200px; margin: auto; display: flex; align-items: center; gap: 28px; padding: 18px 0; }
+#top nav a { text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+#top nav a:hover { text-decoration: underline; }
+#top nav .mark { font: 27px Marcellus, Georgia, serif; margin-right: auto; }
+#top nav .open { border: 1px solid #c790a0; border-radius: 9px; padding: 4px 16px; font-weight: 600; }
+.hero { max-width: 1200px; margin: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 32px; }
+.hero > div { padding: clamp(20px, 6vh, 76px) 0 48px; }
+.hero .lead { color: #fbe7df; font-size: 19px; max-width: 42ch; }
+.acts { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; margin: 30px 0 16px; }
+.hero .small { color: #fbe7df; max-width: 44ch; }
+#tower { display: block; width: 100%; max-height: 720px; align-self: end; }
+#tower text { font: 600 20px "Hanken Grotesk", system-ui, sans-serif; fill: #2b1c33; }
+#tower .n { font: 31px Marcellus, Georgia, serif; }
+#lift { animation: lift 22s ease-in-out infinite; }
+@keyframes lift { 0%, 8% { transform: translateY(0) } 22%, 32% { transform: translateY(-192px) } 48%, 58% { transform: translateY(-384px) } 74%, 84% { transform: translateY(-96px) } 100% { transform: translateY(0) } }
+
+/* What it stands on. */
+.stones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 44px; }
+.stones li { background: var(--lift); padding: 26px 26px 30px; }
+.stones h3 { font: 30px/1.1 Marcellus, Georgia, serif; margin-bottom: 10px; }
+.stones p + p { margin-top: 12px; }
+.stones .wide { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 32px; align-items: baseline; background: var(--peach); color: #2a1512; padding-block: 20px; }
+.stones .wide h3 { margin: 0; }
+.stones .wide p { flex: 1 1 320px; margin: 0; }
+
+/* From a message to an app. */
+.make { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; margin-top: 44px; align-items: stretch; }
+.talk { display: grid; gap: 20px; align-content: start; }
+.talk li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 14px; }
+.face { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 600; background: var(--c, #7d3f5a); }
+.face.agent { border-radius: 10px; background: #fff8f3; color: #2b1c33; border: 2px solid var(--c); }
+.talk b { font-weight: 600; } .talk b + span { color: var(--soft); font-size: 14.5px; margin-left: 8px; }
+.win { --ink: #f8eee8; --soft: #cdbbc4; --line: #594560; background: var(--plum); color: var(--ink); border-radius: 14px; overflow: hidden; box-shadow: 0 22px 50px rgb(70 25 40 / .28); display: flex; flex-direction: column; }
+.win header { padding: 13px 20px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; align-items: baseline; }
+.win header h3 { font: 23px Marcellus, Georgia, serif; }
+.win dl { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 20px; }
+.win dt { font-size: 14px; color: var(--soft); } .win dd { border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; margin-top: 3px; }
+.ask { padding: 18px 20px; border-top: 1px solid var(--line); background: var(--lift); flex: 1; }
+.who { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.who button { min-height: 44px; padding: 6px 14px; border-radius: 8px; border: 1px solid #7a6182; background: none; font-weight: 500; font-size: 16px; }
+.who button:hover { background: #4b3854; }
+.who button[aria-pressed=true] { background: var(--ink); color: #2b1c33; border-color: var(--ink); }
+.win :focus-visible { outline-color: var(--peach); }
+#answer { min-height: 78px; } #answer b { color: var(--bad); } #answer.yes b { color: var(--good); }
+
+.shot { border-radius: 12px; overflow: hidden; box-shadow: 0 24px 60px rgb(20 8 20 / .5); }
+figcaption { margin-top: 14px; }
+.steps { display: grid; gap: 22px; margin-top: 30px; }
+.steps p { color: var(--soft); margin-top: 4px; }
+
+/* What it can take the place of. */
+.swap { margin-top: 44px; }
+.swap section { display: grid; grid-template-columns: 170px minmax(0, 1fr); border-top: 2px solid var(--ink); padding: 16px 0 26px; }
+.swap h3 { font: 23px/1.2 Marcellus, Georgia, serif; } .swap h3 span { display: block; font-size: 38px; line-height: 1; }
+.swap li { display: grid; grid-template-columns: 1.05fr 1fr 1fr 1.5fr; gap: 4px 20px; padding: 10px 0; align-items: baseline; }
+.swap li + li { border-top: 1px solid var(--line); }
+.swap em { font-style: normal; color: var(--soft); }
+.swap .head { display: grid; grid-template-columns: 1.05fr 1fr 1fr 1.5fr; gap: 20px; margin-left: 170px; padding-bottom: 10px; font-size: 14.5px; color: var(--soft); } .swap b { font-weight: 700; } .swap li span:last-child { font-size: 15.5px; }
+.swap li :nth-child(1) { order: 1; } .swap em { order: 2; } .swap b { order: 3; } .swap li > :nth-child(4) { order: 4; }
+.swap i { font-style: normal; font-weight: 500; font-size: 13.5px; background: #ffc9a3; border-radius: 5px; padding: 1px 7px; white-space: nowrap; }
+
+.now { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 72px); margin-top: 36px; }
+.now li { padding: 12px 0; border-top: 1px solid var(--line); }
+.now h3 { margin-bottom: 12px; }
+#end { background: linear-gradient(#241a2c, #55334f 60%, #8c4a63); text-align: center; }
+#end h2 { margin: auto; } #end .acts { justify-content: center; }
+footer { background: #1a1220; color: var(--soft); font-size: 14.5px; padding: 30px max(5vw, 18px); }
+footer .in { display: flex; flex-wrap: wrap; gap: 12px 28px; } footer p { flex: 1 1 420px; max-width: 80ch; }
+footer a { display: inline-flex; align-items: center; min-height: 44px; }
+
+@media (max-width: 900px) {
+  .two, .make, .now { grid-template-columns: minmax(0, 1fr); }
+  .stones { grid-template-columns: minmax(0, 1fr); }
+  #top nav .in-page { display: none; }
+  .swap section { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .swap h3 span { display: inline; font-size: 26px; margin-right: 8px; }
+  .swap .head { display: none; } .swap em::before { content: "Instead of "; } .swap li { grid-template-columns: 1fr 1fr; } .swap b { order: 2; } .swap em { order: 3; }
+}
+@media (max-width: 760px) { .hero { grid-template-columns: minmax(0, 1fr); gap: 0; } .hero > div { padding-bottom: 20px; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } #lift { animation: none; } }
+</style>
+</head>
+<body>
+<header id="top">
+  <svg id="city" viewBox="0 0 1600 500" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+  <nav aria-label="Main">
+    <a class="mark" href="#top">intentos</a>
+    <a class="in-page" href="#apps">How apps get made</a>
+    <a class="in-page" href="#replaces">What it replaces</a>
+    <a class="in-page" href="#older">Older apps</a>
+    <a class="open" href="https://intentos.challoner.dev/">Open the demo</a>
+  </nav>
+  <div class="hero">
+    <div>
+      <h1>Where people and agents get work done together</h1>
+      <p class="lead">Say what you need. Agents write a small app for it, and help do the work inside it. Every app runs on the same identity, policy and data, so you don't have to trust the app to trust the result.</p>
+      <p class="acts"><a class="go" href="https://intentos.challoner.dev/">Open the demo</a><a href="https://github.com/s1liconcow/intentos">Read the source</a></p>
+      <p class="small">The demo is a whole made-up company, running in your browser tab. There's nothing to sign up for.</p>
+    </div>
+    <svg id="tower" viewBox="108 0 512 550" preserveAspectRatio="xMidYMax meet" role="img" aria-labelledby="tower-t">
+      <title id="tower-t">An office tower cut open at sunset. A person and an agent work together on each floor: on Bank match, Quote desk, Interview planner, Copy desk and Bug hunt. An old brick building from 2014 is joined to its side.</title>
+      <defs>
+        <linearGradient id="g" x2="0" y2="1"><stop stop-color="#ffe2ad"/><stop offset="1" stop-color="#ffbd78"/></linearGradient>
+        <linearGradient id="g2" x2="0" y2="1"><stop stop-color="#ffd9c2"/><stop offset="1" stop-color="#f6a58c"/></linearGradient>
+        <g id="person"><path d="M-15 46V22Q-15 9 0 9T15 22V46Z"/><path d="M4 9.500Q15 11 15 22V46H6Z" fill="#000" opacity=".16"/><circle cy="-4" r="10.500" fill="currentColor"/><path d="M-10.500-5A10.500 10.500 0 0 1 10.500-5Q2-10-10.500-5Z" fill="#2b1c33"/></g>
+        <g id="agent"><rect x="-14" y="11" width="28" height="35" rx="6"/><path d="M5 11h3a6 6 0 0 1 6 6v29H5Z" fill="#000" opacity=".16"/><rect x="-2" y="5" width="4" height="7" fill="#2b1c33"/><rect x="-12" y="-14" width="24" height="20" rx="5" fill="#fff8f3" stroke="#2b1c33" stroke-width="2"/><circle cx="-4.500" cy="-4" r="2.300" fill="#2b1c33"/><circle cx="4.500" cy="-4" r="2.300" fill="#2b1c33"/><path d="M0-14v-6" stroke="#2b1c33" stroke-width="2"/><circle cy="-21" r="2.500" fill="#c2557a"/></g>
+      </defs>
+      <!-- roof -->
+      <path d="M400 70V30h46v40M300 70V46h70v24" fill="#654468"/><path d="M423 30V4" stroke="#8c6080" stroke-width="4"/><path d="M300 46h70M400 30h46" stroke="#ffb27a" stroke-width="2"/>
+      <rect x="112" y="62" width="366" height="488" fill="#2b1c33"/><path d="M112 63h366" stroke="#ffb27a" stroke-width="2"/>
+      <!-- lift -->
+      <rect x="120" y="74" width="22" height="472" fill="#1b1122"/>
+      <g id="lift"><rect x="121" y="490" width="20" height="52" rx="2" fill="#ffe2ad"/><circle cx="131" cy="510" r="5" fill="#6b3a2c"/><path d="M124 542v-16q0-9 7-9t7 9v16Z" fill="#7d3f5a"/></g>
+      <g transform="translate(148 74)"><rect width="322" height="86" fill="url(#g)"/><text class="n" x="12" y="36">47</text><text x="58" y="33">Bank match</text>
+        <g fill="#fff8f3"><rect x="58" y="44" width="62" height="12" rx="2"/><rect x="58" y="62" width="62" height="12" rx="2"/><rect x="146" y="44" width="62" height="12" rx="2"/><rect x="146" y="62" width="62" height="12" rx="2"/></g><path d="M120 50h26M120 68h26" stroke="#2f7d68" stroke-width="3"/>
+        <use href="#person" color="#6b3a2c" x="252" y="40" fill="#2f6f7d"/><use href="#agent" x="294" y="40" fill="#c2557a"/></g>
+      <g transform="translate(148 170)"><rect width="322" height="86" fill="url(#g2)"/><text class="n" x="12" y="36">45</text><text x="58" y="33">Quote desk</text>
+        <path d="M58 74V60h24v14ZM88 74V54h24v20ZM118 74V48h24v26Z" fill="#7d3f5a"/><path d="M160 46h34l14 14-14 14h-34Z" fill="#fff8f3"/><circle cx="195" cy="60" r="4" fill="#7d3f5a"/>
+        <use href="#agent" x="244" y="40" fill="#6a78c9"/><use href="#person" color="#e2ab86" x="290" y="40" fill="#3b2a4f"/></g>
+      <g transform="translate(148 266)"><rect width="322" height="86" fill="url(#g)"/><text class="n" x="12" y="36">41</text><text x="58" y="33">Interview planner</text>
+        <g fill="#fff8f3"><rect x="58" y="44" width="150" height="32" rx="2"/></g><g fill="#c2557a"><rect x="62" y="48" width="25" height="11"/><rect x="120" y="48" width="25" height="11"/><rect x="149" y="62" width="25" height="11"/></g><g fill="#5fae9b"><rect x="91" y="62" width="25" height="11"/><rect x="178" y="48" width="25" height="11"/></g>
+        <use href="#person" color="#a8693f" x="252" y="40" fill="#8a4fa0"/><use href="#agent" x="296" y="40" fill="#5fae9b"/></g>
+      <g transform="translate(148 362)"><rect width="322" height="86" fill="url(#g2)"/><text class="n" x="12" y="36">38</text><text x="58" y="33">Copy desk</text>
+        <rect x="58" y="44" width="150" height="32" rx="2" fill="#fff8f3"/><path d="M66 53h92M66 67h60" stroke="#8b7582" stroke-width="4"/><path d="M134 67h54" stroke="#e0aaa5" stroke-width="7"/><path d="M132 67h58" stroke="#b3264e" stroke-width="2.500"/>
+        <use href="#agent" x="246" y="40" fill="#d9803f"/><use href="#person" color="#b87a52" x="292" y="40" fill="#1f5f8a"/></g>
+      <g transform="translate(148 458)"><rect width="322" height="88" fill="url(#g)"/><text class="n" x="12" y="36">34</text><text x="58" y="33">Bug hunt</text>
+        <g fill="#fff8f3"><rect x="58" y="48" width="20" height="24" rx="3"/><rect x="84" y="48" width="20" height="24" rx="3"/><rect x="110" y="48" width="20" height="24" rx="3"/><rect x="162" y="48" width="20" height="24" rx="3"/><rect x="188" y="48" width="20" height="24" rx="3"/></g><rect x="136" y="48" width="20" height="24" rx="3" fill="#d6403f"/><path d="m63 60 4 4 7-8m15 4 4 4 7-8m15 4 4 4 7-8" fill="none" stroke="#2f7d68" stroke-width="2.500"/>
+        <use href="#person" color="#8a5236" x="250" y="42" fill="#7d3f5a"/><use href="#agent" x="294" y="42" fill="#2f6f7d"/></g>
+      <!-- the old building next door -->
+      <path d="M478 412 548 372 618 412Z" fill="#5c2f2c"/><rect x="478" y="412" width="140" height="138" fill="#9a5142"/><path d="M584 412h34v138h-34Z" fill="#000" opacity=".16"/><path d="M478 412 548 372 618 412" fill="none" stroke="#ffcf9f" stroke-width="2"/>
+      <path d="M478 428h140M478 536h140M500 412v16m40-16v16m40-16v16M490 536v14m40-14v14m40-14v14" stroke="#7d3d33" stroke-width="2"/>
+      <rect x="486" y="438" width="120" height="90" fill="#ffe2ad"/><text x="492" y="460" style="font-size:18.500px">Service desk</text><text x="492" y="483" style="font-size:18.500px;font-weight:400">2014</text>
+      <use href="#person" color="#d39a72" x="582" y="482" fill="#4b6b8c"/><path d="M486 528h120" stroke="#5c2f2c" stroke-width="4"/>
+    </svg>
+  </div>
+</header>
+
+<main>
+<section class="band" id="layer" style="padding-top:clamp(40px,5vw,72px)"><div class="in">
+  <h2>Every app stands on the same foundation</h2>
+  <p class="lead">Most software brings its own logins, its own permissions and its own copy of your data. These apps bring none of that. They share one layer, and no app can go round it.</p>
+  <ul class="stones">
+    <li><h3>Identity</h3><p>People and agents are in one directory, and every request is signed with a key of their own.</p><p>An agent always acts for a named person, and can't do more than that person may.</p></li>
+    <li><h3>Policy</h3><p>One set of rules covers every app. Each request is checked before it happens, and a refusal says which rule and who could do it instead.</p><p><a href="https://github.com/s1liconcow/intentos/blob/main/policy/live.cedar">Read all the demo's rules</a>, in one file.</p></li>
+    <li><h3>Data</h3><p>Every change goes in one record that shows if anyone tampers with it.</p><p>Anything you open can tell you whether a person or an agent made it, and everything that's happened to it since.</p></li>
+    <li class="wide"><h3>Budget</h3><p>Each project has one budget, in dollars, for what people approve and for the tokens, memory, compute and storage that work uses. When it runs out, both stop.</p></li>
+  </ul>
+</div></section>
+
+<section class="band pale" id="apps"><div class="in">
+  <h2>Ask for an app in chat, and use it once someone approves it</h2>
+  <p class="lead">An agent writes the app as a short description of its fields and steps, with no code of its own. That makes it quick to change and easy to throw away.</p>
+  <div class="make">
+    <ol class="talk">
+      <li><span class="face" style="--c:#4b4596">NH</span><div><b>Nadia Haddad</b><span>Head of People</span><p>Three people start on 11 January and we're still ordering laptops by email. Could we have a small app for starter kits?</p></div></li>
+      <li><span class="face agent" style="--c:#3c8a62">At</span><div><b>Atlas</b><span>Coordinator agent</span><p>Yes. I've split it into three tasks. forge-07 drafts it, warden-03 reads it against the live rules, and probe-21 tries to break it.</p></div></li>
+      <li><span class="face agent" style="--c:#6a78c9">07</span><div><b>forge-07</b><span>Drafts apps</span><p>Draft 1 is up, with five fields and one approval. It's a description, not code, so there's nothing to deploy.</p></div></li>
+      <li><span class="face" style="--c:#2f5f9a">GL</span><div><b>Grace Lindqvist</b><span>Platform lead</span><p>Can it ask when they need it by? Kits keep landing a week late.</p></div></li>
+      <li><span class="face agent" style="--c:#6a78c9">07</span><div><b>forge-07</b><span>Drafts apps</span><p>Done. Needed by is a required date in the new draft.</p></div></li>
+    </ol>
+    <div class="win">
+      <header><h3>Starter kits</h3><span class="small">Draft 2, by forge-07 for Nadia</span></header>
+      <dl><div><dt>New colleague</dt><dd>Priya Raman</dd></div><div><dt>Laptop</dt><dd>Light, 13-inch</dd></div><div><dt>Supplier</dt><dd>Dovetail Office</dd></div><div><dt>Needed by</dt><dd>11 January</dd></div><div><dt>Anything else</dt><dd>&nbsp;</dd></div><div><dt>Cost</dt><dd>$1,240</dd></div></dl>
+      <div class="ask">
+        <h3 id="ask-t">Who tries to publish it?</h3>
+        <div class="who" id="who" role="group" aria-labelledby="ask-t"><button type="button" id="try-0" aria-pressed="true">forge-07</button></div>
+        <p id="answer" role="status"><b>Refused.</b> Agents never publish an app.</p>
+      </div>
+    </div>
+  </div>
+  <p class="small" style="margin-top:26px">From the demo, where the company is made up and this chat is scripted. The rules are the demo's own, and there you can try them for real.</p>
+</div></section>
+
+<section class="band rose"><div class="in two">
+  <div>
+    <h2>Agents do the work, and a person signs it off</h2>
+    <ul class="steps">
+      <li><h3>An agent decides what to try</h3><p>Here tracer-09 looks for the change that broke late fees, then works on a repair.</p></li>
+      <li><h3>A fixed program checks it</h3><p>It runs the builds and the tests. The agent can't change it or argue with it.</p></li>
+      <li><h3>Someone else signs</h3><p>Nobody can sign while the check still finds a problem, and whoever made the last change can't be the one to sign.</p></li>
+    </ul>
+  </div>
+  <figure><img class="shot" src="./bug-hunt.webp" width="1714" height="1393" loading="lazy" alt="The Bug hunt app. Of 22 builds, build 14 is marked as the one that broke. The repair passes all 8 tests, the agent tracer-09 lists what it tried, and a Merge the repair button waits for a person."><figcaption class="small">Bug hunt, in the demo. The agent's eighth try passed every test.</figcaption></figure>
+</div></section>
+
+<section class="band pale" id="replaces"><div class="in">
+  <h2>Swap a stack of subscriptions for small apps that fit</h2>
+  <p class="lead">A lot of internal software is a few kinds of record, the steps each one goes through, and some ways to look at them. Agents can write that. These are all in the demo, and each covers the heart of the job, not every feature of the products beside it.</p>
+  <div class="swap" id="swap"></div>
+  <p class="small">Apps marked "draft" are waiting in the demo's app store for you to publish. Product names are examples of what companies often use for each job, and belong to their owners, who have no connection with intentos.</p>
+</div></section>
+
+<section class="band" id="older"><div class="in two">
+  <div>
+    <h2>Bring your older apps along, unchanged</h2>
+    <p class="lead">Every company has a program that still works and that nobody will rewrite. The demo runs one from April 2014 with its code untouched, under today's rules.</p>
+    <ul class="steps">
+      <li><h3>One sign-in</h3><p>The app is told who's asking. It never sees a password.</p></li>
+      <li><h3>Your rules</h3><p>By itself it would let anyone close any ticket. Here, each page and form is checked first.</p></li>
+      <li><h3>The same record</h3><p>Each change is logged twice: when it's sent to the old app, and when the app has answered.</p></li>
+      <li><h3>Safer storage</h3><p>Its disk is kept in object storage, beside everything else.</p></li>
+    </ul>
+  </div>
+  <figure><img class="shot" src="./service-desk.webp" width="1713" height="1393" loading="lazy" alt="The 2014 service desk in an intentos window. Sam tried to close a critical ticket that Sam reported, and was refused, with the rule and the name of someone who could."><figcaption class="small">Sam tries to close a critical ticket that Sam reported. The old app has no rule against it, but the company does.</figcaption></figure>
+</div></section>
+
+<section class="band pale" id="today"><div class="in">
+  <h2>What works today</h2>
+  <div class="now">
+    <div><h3>Working in the demo</h3><ul>
+      <li>Signed requests, policy checks, budgets and the shared record</li>
+      <li>Apps drafted by agents, changed by asking in chat, and published by a person</li>
+      <li>Nine checking programs, across five departments</li>
+      <li>One older app, running unchanged</li>
+      <li>A second server that takes over when you cut the first one's power</li>
+    </ul></div>
+    <div><h3>Not there yet</h3><ul>
+      <li>An AI model behind the agents. For now they follow scripts and short written methods</li>
+      <li>Real sign-in. In the demo you pick who you are</li>
+      <li>Running on real servers and cloud storage. The demo's are inside your browser</li>
+      <li>Bringing in older apps that talk to other systems or need to stay running</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section class="band" id="end"><div class="in">
+  <h2>Take the lift and look around</h2>
+  <p class="lead" style="margin-inline:auto">Publish an app, break a rule, or cut the power and see what survives. It takes a few seconds to start, and works best in Chrome on a computer.</p>
+  <p class="acts"><a class="go" href="https://intentos.challoner.dev/">Open the demo</a><a href="https://github.com/s1liconcow/intentos">Read the source</a></p>
+</div></section>
+</main>
+<footer><div class="in"><p>intentos is a work in progress. Halden Rowe, its people and its figures are made up.</p><a href="https://github.com/s1liconcow/intentos">Source on GitHub</a><a href="#top">Back to the top</a></div></footer>
+
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+
+  // [the job, what companies often use, the app in the demo, what it does, "draft" if it isn't published there]
+  const SWAPS = [
+    ["47", "Finance", [
+      ["Purchase requests", "Coupa, Zip", "Purchase orders", "Ask, approve within a limit, post to the ledger"],
+      ["Month-end matching", "BlackLine, FloQast", "Bank match", "Pairs bank lines with the ledger, to the cent"],
+      ["Cash forecasting", "Kyriba", "Cash forecast", "300 runs of the next 13 weeks"],
+      ["Contract tracking", "Ironclad", "Contract tracker", "What you've signed and when it renews", "draft"]]],
+    ["45", "Sales", [
+      ["CRM", "Salesforce, HubSpot", "Deals", "Who you're selling to, and how close it is"],
+      ["Quoting", "DealHub", "Quote desk", "Price, margin, and discounts that are earned"]]],
+    ["41", "People", [
+      ["HR records and leave", "Workday, BambooHR", "People", "Who works here, who's away, who's joining"],
+      ["Interview scheduling", "GoodTime", "Interview planner", "Fits interviews into full calendars and rooms"],
+      ["Pay reviews", "Pave", "Pay review", "Budget, pay bands and equal pay"],
+      ["Room booking", "Robin", "Room booking", "The good rooms, without the spreadsheet", "draft"]]],
+    ["38", "Marketing", [
+      ["Claims review", "comments and email", "Copy desk", "Finds claims that nothing on file supports"],
+      ["Campaign planning", "spreadsheets", "Campaign budget", "The best split of money between channels"]]],
+    ["34", "Engineering", [
+      ["Staged releases", "LaunchDarkly", "Release watch", "Stops a build that's worse than the last one"],
+      ["Incident tracking", "PagerDuty, incident.io", "Incident log", "What broke, who's on it, whether it's over", "draft"]]],
+    ["52", "Everyone", [
+      ["Team chat", "Slack", "Chat", "Channels and threads that agents are in too"],
+      ["Shared documents", "Notion, Google Docs", "Artifacts", "Agents suggest edits, and people accept them"],
+      ["Task tracking", "Jira, Asana", "Agent tasks", "What the agents have been asked to do"]]],
+  ];
+  $("swap").innerHTML = `<p class="head"><span>The job</span><span>Often done with</span><span>In intentos</span><span></span></p>` + SWAPS.map(([n, team, rows]) => `<section><h3><span>${n}</span>${team}</h3><ul>${rows.map(([job, old, app, does, draft]) =>
+    `<li><span>${job}</span><b>${app}${draft ? " <i>draft</i>" : ""}</b><em>${old}</em><span>${does}</span></li>`).join("")}</ul></section>`).join("");
+
+  // The same rules as policy/live.cedar, for this one request.
+  const TRIES = [
+    ["forge-07", "Agents never publish an app."],
+    ["Nadia", "Nobody publishes an app that was made for them."],
+    ["Grace", "IT or the chief executive publishes apps, and Grace is the platform lead."],
+    ["Victoria, abroad", "Victoria is the chief executive, but publishing can't be done from abroad."],
+    ["Victoria, at work", "Victoria is the chief executive, and didn't ask for the app. Starter kits is live for the whole company.", true],
+  ];
+  $("who").innerHTML = TRIES.map(([who], i) => `<button type="button" id="try-${i}" aria-pressed="${!i}">${who}</button>`).join("");
+  $("who").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    for (const x of $("who").children) x.setAttribute("aria-pressed", x === b);
+    const [, why, yes] = TRIES[b.id.slice(4)];
+    $("answer").className = yes ? "yes" : "";
+    $("answer").innerHTML = `<b>${yes ? "Published." : "Refused."}</b> ${why}`;
+  });
+
+  // The city behind the tower: three rows, the nearer the darker.
+  let seed = 52;
+  const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let out = `<defs><radialGradient id="glow"><stop offset=".15" stop-color="#fff0cf" stop-opacity=".6"/><stop offset="1" stop-color="#fff0cf" stop-opacity="0"/></radialGradient></defs><circle cx="745" cy="375" r="210" fill="url(#glow)"/><circle cx="745" cy="375" r="42" fill="#fff0cf"/>`;
+  for (const [wall, lit, unit, tall] of [["#c9727a", 0, 46, 122], ["#8d4c66", .1, 66, 96], ["#4a2c48", .2, 92, 66]]) {
+    for (let x = -20; x < 1620;) {
+      const w = unit * (.6 + r() * .8), h = tall * (.45 + r() * .75), y = 500 - h;
+      out += `<path d="M${x} 500V${y}h${w}V500Z" fill="${wall}"/><path d="M${x + w * .7} 500V${y}h${w * .3}V500Z" fill="#2b1c33" opacity=".18"/>`;
+      if (r() < .25) out += `<path d="M${x + w * .3} ${y}v-16h${w * .4}v16M${x + w * .5} ${y - 16}v-24" fill="${wall}" stroke="${wall}" stroke-width="3"/>`;
+      for (let wy = y + 12; lit && wy < 490; wy += 16) for (let wx = x + 8; wx < x + w - 10; wx += 13) if (r() < lit) out += `<path d="M${wx} ${wy}h6v8h-6Z" fill="#ffd48a"/>`;
+      x += w + r() * 14;
+    }
+  }
+  $("city").innerHTML = out;
+}
+</script>
+</body>
+</html>
