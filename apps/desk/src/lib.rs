@@ -459,6 +459,7 @@ impl Desk {
         let new_id = |kind: &str| new_id(cmd,kind);
         match cmd.name.as_str() {
             "desk.exchange" => outside::send(cmd,&body,person),
+            "desk.receive_mail" => mail::receive(cmd,&body),
             "desk.authorize" => outside::authorize(&body),
             "desk.simulate" => outside::reply(cmd,&body),
             "desk.open_group" => mail::open_group(str_of(&body,"group")?),
@@ -473,6 +474,15 @@ impl Desk {
             "desk.edit" => workflow::edit(&body),
             "desk.release" => workflow::release(cmd,&body),
             "desk.import" => {
+                if let Some(id) = body["sample_group"].as_str() {
+                    if let Some(example) = body.get("example") {
+                        let mut p = example.clone();
+                        p["channel"] = json!("inbox");
+                        p["mailbox"] = channel(&format!("chan_{id}"))?["address"].clone();
+                        return outside::send(cmd,&p,str_of(&body,"owner")?);
+                    }
+                    return mail::open_group(id);
+                }
                 let mut events = Vec::new();
                 for a in body["apps"].as_array().into_iter().flatten() {
                     let id = str_of(a, "app")?;

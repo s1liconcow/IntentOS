@@ -106,7 +106,10 @@ mod tests {
         let public_key = key.public_key().as_ref().iter().map(|b| format!("{b:02x}")).collect();
         let session = SessionKey { person: "person_ada".into(), public_key, place: "office".into(), verified_at: 0, expires_at: i64::MAX };
         let engine = Engine::load(1, "entity Person;", "", serde_json::json!([])).unwrap();
-        let org = Directory { people: vec![], agents: Default::default(), groups: Default::default(), sessions: [("ses_1".to_string(), session)].into(), engine };
+        let org = Directory {
+            people: vec![], agents: Default::default(), groups: Default::default(), sample_groups: Default::default(),
+            units: Default::default(), sessions: [("ses_1".to_string(), session)].into(), engine,
+        };
         let (now, body) = (1_800_000_000_000_000i64, br#"{"name":"x"}"#);
         let digest = content_digest(body);
         let input = r#"sig=("@method" "@path" "content-digest" "stack-command-id");created=1800000000;keyid="ses_1""#;

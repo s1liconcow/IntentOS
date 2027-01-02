@@ -8,7 +8,7 @@ import { openArtifact } from "./artifacts.js";
 import { origin } from "./origin.js";
 import { answer } from "./assist.js";
 import { chanOf, dmOf, helperOf } from "./seed.js";
-import { channelName, mailActions, mailMeta, openMail } from "./mail.js";
+import { channelName, mailActions, mailMeta, mailRestricted, openMail } from "./mail.js";
 
 export const REQUESTS = "chan_requests";
 const saved = (k, or) => { try { return JSON.parse(localStorage[k]) ?? or; } catch { return or; } };
@@ -111,23 +111,25 @@ export function stepAside() {
   if (chat.size === "wide") setSize("side");
 }
 
-function line(m, prev, replies, isRoot) {
+function line(m, prev, replies, isRoot, note) {
   const agent = isAgent(m.author), day = (x) => new Date(x.at / 1000).toDateString(), fresh = isRoot && (!prev || day(prev) !== day(m));
   const same = prev && !m.mail && !prev.mail && !fresh && prev.author === m.author && m.at - prev.at < 300e6 && !prev._last;
   m._last = replies?.length > 0;
   const who = replies && [...new Set(replies.map((r) => r.author))];
   const source = isRoot && !m.mail && m.author === P.person && channelOf(m.channel);
+  const reply = () => { showChat(m.channel,m.id); $("answer").focus(); };
   return [
     fresh && el("li", { className: "day" }, day(m) === new Date().toDateString() ? "Today" : new Date(m.at / 1000).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })),
     el("li", { className: `${same ? "same" : ""} ${agent ? "from-agent" : ""}`, data: { msg: m.id } }, face(m.author), el("div", {},
       el("p", { className: "from" }, el("b", {}, nameOf(m.author)), agent && el("span", { className: "tag" }, `agent for ${nameOf(m.for).split(" ")[0]}`), origin(m.id, m.author, { what: "this message" }), el("time", {}, clock(m.at))),
       m.mail && mailMeta(m),
+      note && !m.mail && !same && el("span", {className:"tag"}, "Internal note"),
       el("p", { className: "words" }, m.text), m.about && attached(m.about),
-      m.mail && mailActions(m),
+      m.mail && mailActions(m, isRoot && reply),
       source?.address && ["out","both"].includes(source.mail_mode) &&
         el("button", {type:"button", className:"thread", onclick:()=>openMail(source,m)}, icon("mail",14), "Email this message"),
       isRoot && (replies.length ? el("button", { type: "button", className: `thread ${chat.thread === m.id ? "on" : ""}`, data: { key: `thread-${m.id}` }, onclick: () => showChat(chat.channel, m.id) }, ...who.slice(0, 5).map((w) => face(w, "tiny")), el("b", {}, `${replies.length} ${replies.length === 1 ? "reply" : "replies"}`), el("span", {}, `last from ${nameOf(replies.at(-1).author)}`))
-        : el("button", { type: "button", className: "reply", data: { key: `reply-${m.id}` }, onclick: () => { showChat(chat.channel, m.id); $("answer").focus(); } }, icon("reply", 14), "Reply in thread")))),
+        : !m.mail && el("button", { type: "button", className: "reply", data: { key: `reply-${m.id}` }, onclick: reply }, icon("reply", 14), "Reply in thread")))),
   ];
 }
 const low = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -154,7 +156,10 @@ export function drawChat() {
     const item = (x) => el("li", {}, el("button", { type: "button", className: counts[x.id] ? "new" : "", data: { key: x.id }, aria: { current: String(x.id === chat.channel) }, onclick: () => showChat(x.id) }, signOf(x), el("span", {}, titleOf(x), x.kind === "assistant" && el("small", {}, whois(helperIn(x)).title)), counts[x.id] > 0 && el("i", {}, String(counts[x.id]))));
     const of = (...kinds) => P.channels.filter((x) => kinds.includes(x.kind)), dms = of("direct"), has = new Set(dms.map(other));
     const more = el("select", { aria: { label: "Message a colleague" }, data: { key: "new-dm" }, onchange: (e) => e.target.value && askColleague(e.target.value) }, el("option", { value: "" }, "Message a colleague"), ...directoryPeople().filter((p) => p.id !== P.person && !has.has(p.id) && p.state === "active" && p.team !== "pending").map((p) => el("option", { value: p.id }, p.name)));
-    return [el("h3", {}, "Yours"), el("ul", {}, ...of("mail","assistant").map(item)), el("h3", {}, "Channels"), el("ul", {}, ...of("open").map(item), ...of("team","group").map(item)), el("h3", {}, "Direct messages"), el("ul", {}, ...dms.map(item)), more];
+    return [el("h3", {}, "Yours"), el("ul", {}, ...of("mail","assistant").map(item)),
+      el("button",{type:"button",onclick:()=>openMail()},icon("mail",16),"New email"),
+      el("button",{type:"button",onclick:()=>openMail(null,null,true)},icon("plus",16),"Incoming email"),
+      el("h3", {}, "Channels"), el("ul", {}, ...of("open").map(item), ...of("team","group").map(item)), el("h3", {}, "Direct messages"), el("ul", {}, ...dms.map(item)), more];
   });
 
   // Who's who at the top
@@ -165,7 +170,6 @@ export function drawChat() {
     c?.id === REQUESTS && !story.done && el("button", { type: "button", id: "pause", className: "wbtn", data: { key: "pause" },
       title: story.paused ? "Resume the story" : "Pause the story", aria: { label: story.paused ? "Resume" : "Pause" },
       onclick: () => { story.paused = !story.paused; changed(); } }, icon(story.paused ? "resume" : "pause",17)),
-    c && el("button", {type:"button",className:"wbtn",title:"Email in chat",aria:{label:"Email in chat"},onclick:()=>openMail(c)},icon("mail",17)),
     el("button", { type: "button", className: "wbtn", title: "Search chat and artifacts", aria: { label: "Search chat and artifacts" }, onclick: search }, icon("search", 16)),
     el("button", { type: "button", id: "widen", className: "wbtn", title: chat.size === "wide" ? "Make the chat smaller" : "Make the chat bigger", aria: { label: chat.size === "wide" ? "Make the chat smaller" : "Make the chat bigger" }, data: { key: "widen" }, onclick: () => setSize(chat.size === "wide" ? "side" : "wide") }, icon(chat.size === "wide" ? "shrink" : "grow", 16)),
     el("button", { type: "button", className: "wbtn", title: "Close the chat", aria: { label: "Close the chat" }, data: { key: "shut" }, onclick: hideChat }, icon("close", 16)),
@@ -176,7 +180,8 @@ export function drawChat() {
   const list = $("messages"), stick = low(list) || list._channel !== chat.channel;
   list._channel = chat.channel;
   const messageKey = m => [m.id,m.mail?.status,m.mail && P.exchanges.find(x=>x.id===m.mail.link)?.status];
-  draw(list, [here.map(messageKey), refs, P.ready, c?.mail_mode, !!c, ended(P.person), chat.channel, chat.thread, P.person], () => {
+  const mailKey = [P.viewer,mailRestricted(),c?.mail_mode];
+  draw(list, [here.map(messageKey), refs, P.ready, mailKey, !!c, ended(P.person), chat.channel, chat.thread, P.person], () => {
     if (!roots.length) return el("li", { className: "soft" }, !P.ready ? "The chat opens when the first node is up." : ended(P.person) ? `${nameOf(P.person)}'s access has ended, so there's nothing they can read.` : c ? "Nobody's written anything yet." : "Reading the channels…");
     return roots.map((m, i) => line(m, roots[i - 1], under(m.id), true));
   });
@@ -192,21 +197,93 @@ export function drawChat() {
   const said = P.receipts.get("chat");
   $("chat-error").textContent = said && !said.ok ? said.why : "";
   draw($("chips"), [c?.id, c?.mail_mode, chat.channel === REQUESTS && !!draft], () => c?.address && c.mail_mode !== "off"
-    ? el("button", {type:"button",onclick:()=>openMail(c)},icon("mail",14),"Email in "+titleOf(c))
+    ? [c.mail_mode !== "in" && el("button", {type:"button",onclick:()=>openMail(c)},icon("mail",14),"New email"),
+       c.mail_mode !== "out" && el("button", {type:"button",onclick:()=>openMail(c,null,true)},"Incoming email")]
     : (CHIPS[c?.kind] ?? (chat.channel === REQUESTS ? CHIPS.requests.slice(draft ? 0 : 1) : [])).map((t) => el("button", { type: "button", onclick: () => post(t) }, t)));
-  $("say").disabled = $("answer").disabled = !P.ready || !c;
+  $("say").disabled = !P.ready || !c;
   $("say").placeholder = !c ? "" : c.id === REQUESTS ? "Ask Atlas to change the app" : c.kind === "assistant" ? `Ask ${titleOf(c)}` : c.kind === "direct" ? `Message ${titleOf(c).split(" ")[0]}` : `Write in ${titleOf(c)}`;
   $("chat-note").textContent = c?.kind === "direct" ? `${titleOf(c).split(" ")[0]} won't answer by themselves. Act as them to reply.` : "";
 
   // The thread
-  const root = P.messages.find((m) => m.id === chat.thread), replies = root ? under(root.id) : [], box2 = $("replies"), stick2 = low(box2) || box2._thread !== chat.thread;
+  const root = here.find((m) => m.id === chat.thread), replies = root ? under(root.id) : [], box2 = $("replies"), stick2 = low(box2) || box2._thread !== chat.thread;
   box2._thread = chat.thread;
-  $("answer").placeholder = root?.mail ? "Internal note · stays in chat" : "Reply in this thread";
-  $("answer-form").querySelector("button").textContent = root?.mail ? "Add note" : "Reply";
-  draw(box2, [root && messageKey(root), replies.map(messageKey), refs, P.person], () => root && [line(root, null), el("li", { className: "day" }, replies.length ? `${replies.length} ${replies.length === 1 ? "reply" : "replies"}` : "No replies yet"), ...replies.map((m, i) => line(m, replies[i - 1]))]);
+  drawComposer(root,c);
+  draw(box2, [root && messageKey(root), replies.map(messageKey), refs, P.person, mailKey], () => root && [line(root, null), el("li", { className: "day" }, replies.length ? `${replies.length} ${replies.length === 1 ? "reply" : "replies"}` : "No replies yet"), ...replies.map((m, i) => line(m, replies[i - 1],null,false,!!root.mail))]);
   if (stick2) box2.scrollTop = box2.scrollHeight;
   $("thread-typing").textContent = root ? typing(root.id) : "";
   $("thread-in").textContent = c ? titleOf(c) : "";
+}
+
+// A draft belongs to a viewer, a thread and a delivery method. An internal
+// note must never become the text of an outgoing message on a mode change.
+let composer;
+function drawComposer(root, c) {
+  const input = $("answer"), submit = $("answer-form").querySelector("button");
+  if (!composer || composer.id !== root?.id || composer.viewer !== P.viewer) {
+    composer = {id:root?.id,viewer:P.viewer,mode:root?.mail ? "email" : "chat",drafts:{},pending:false};
+    input.value = $("reply-error").textContent = "";
+  }
+  const state = composer, mail = root?.mail, email = state.mode === "email", note = state.mode === "note";
+  const restriction = mailRestricted() ? "Email is restricted for this session."
+    : !["both","out"].includes(c?.mail_mode) ? "This mailbox is closed to outbound mail." : "";
+  const option = (label,mode) => el("button", {type:"button",disabled:state.pending,
+    aria:{pressed:String(state.mode===mode)},onclick:()=>{
+      state.drafts[state.mode] = input.value;
+      state.mode = mode;
+      input.value = state.drafts[mode] ?? "";
+      $("reply-error").textContent = "";
+      drawChat();
+      input.focus();
+    }}, label);
+  draw($("reply-options"), [state.viewer,state.id,state.mode,state.pending,restriction], () => mail && [
+    el("div",{className:"reply-modes",aria:{role:"group",label:"Send as"}},
+      option("Email reply","email"),option("Internal note","note")),
+    note ? el("p",{},"Only visible in this chat.") : restriction
+      ? el("p",{},restriction+" You can add an internal note.")
+      : [el("b",{},"To "+mail.endpoint),el("p",{},"From "+mail.mailbox+" · Simulated")],
+  ]);
+  input.maxLength = email ? 2400 : 500;
+  input.placeholder = email ? "Reply to "+mail.endpoint : note ? "Write an internal note" : "Reply in this thread";
+  input.disabled = submit.disabled = !P.ready || !c || !root || state.pending || (email && !!restriction);
+  submit.textContent = state.pending ? "Sending…" : note ? "Add note" : "Reply";
+}
+
+async function replyInThread() {
+  const state = composer, input = $("answer"), text = input.value.trim();
+  const root = P.messages.find(m=>m.id===chat.thread && m.channel===chat.channel);
+  if (!root || !text || state.pending || input.disabled || state.viewer !== P.viewer || state.id !== root.id) return;
+  if (!root.mail) {
+    input.value = "";
+    return post(text, root.id);
+  }
+  const email = state.mode === "email", {mailbox,endpoint,subject} = root.mail;
+  const current = () => state === composer && state.viewer === P.viewer;
+  state.pending = true;
+  $("reply-error").textContent = "";
+  drawChat();
+  try {
+    const r = email
+      ? await run(DESK,"desk.exchange",{channel:"email",mailbox,endpoint,subject,thread:root.id,message:text},{what:"Reply to "+endpoint,place:"thread"})
+      : await run(DESK,"desk.post",{channel:root.channel,thread:root.id,text},{what:"Internal note",place:"thread"});
+    if (!r.ok) {
+      if (current()) $("reply-error").textContent = r.receipt.why;
+      return;
+    }
+    if (current()) {
+      input.value = state.drafts[state.mode] = "";
+      $("replies").scrollTop = $("replies").scrollHeight;
+    }
+    // Delivery is a second signed action so the transport can recheck current
+    // policy. A refusal leaves the single queued message available for retry.
+    if (email && state.viewer === P.viewer) {
+      const delivered = await run(DESK,"desk.simulate",{exchange:"link_"+r.id.slice(4),outcome:"deliver"},
+        {what:"Deliver email reply",place:"thread"});
+      if (current() && !delivered.ok) $("reply-error").textContent = "Reply queued. "+delivered.receipt.why;
+    }
+  } finally {
+    state.pending = false;
+    if (current()) { drawChat(); input.focus(); }
+  }
 }
 
 export async function post(text, thread = null) {
@@ -221,12 +298,20 @@ export function wireChat() {
     Object.assign(chat,{channel:REQUESTS,thread:null,pane:"talk"});
     drawChat();
   });
-  for (const [form, input, thread] of [["say-form", "say", () => null], ["answer-form", "answer", () => chat.thread]]) $(form).onsubmit = (e) => {
+  $("answer-form").onsubmit = e => { e.preventDefault(); replyInThread(); };
+  $("say-form").onsubmit = (e) => {
     e.preventDefault();
-    const text = $(input).value.trim();
+    const text = $("say").value.trim();
     if (!text) return;
-    $(input).value = "";
-    post(text, thread());
+    $("say").value = "";
+    post(text);
+  };
+  // Dropping an .eml anywhere in chat routes by To, independent of the open conversation.
+  $("chat").ondragover = e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); };
+  $("chat").ondrop = e => {
+    e.preventDefault();
+    const files = e.dataTransfer.files;
+    if (files.length === 1 && /\.eml$/i.test(files[0].name)) openMail(null,null,true,files[0]);
   };
   $("thread-back").onclick = () => showChat(chat.channel);
 }

@@ -1,11 +1,13 @@
 // The rules as a map: who they're about, what each says, and the actions it covers. All of it comes from the
 // policy text the nodes are enforcing, which anyone may read.
-import { draw, el, face, icon, money, nameOf, svg, whois } from "./ui.js";
-import { P, events, health } from "./platform.js";
+import { draw, el, face, icon, money, nameOf, svg } from "./ui.js";
+import { P, directoryPeople, events, health, unitPath } from "./platform.js";
+import { policyControl } from "./directory.js";
+import { memberships, restrictionSources } from "./org-map.js";
 import { receiptOf } from "./parts.js";
 import { openResources } from "./resources.js";
 import { openWindow, windows } from "./os.js";
-import { AGENTS, PEOPLE } from "./seed.js";
+import { AGENTS } from "./seed.js";
 import { ACTIONS, KINDS } from "./rules.js";
 
 const TEAM = { eng: "Engineering", exec: "Chief executive", finance: "Finance", people: "People team", sales: "Sales", it: "IT", marketing: "Marketing", pending: "Awaiting access" };
@@ -27,7 +29,8 @@ function make(w) {
   return { body: el("div", { className: "body rules" }, tabs, box), update() {
     receiptOf(w);
     const again = () => w.update();
-    draw(tabs, [state.tab], () => [["map", "Map"], ["limits", "Limits"]].map(([id, name]) => el("button", { type: "button", className: "tab", data: { key: id }, aria: { role: "tab", selected: String(id === state.tab) }, onclick: () => { state.tab = id; again(); } }, name)));
+    draw(tabs, [state.tab], () => [["map", "Map"], ["scopes", "Groups & OUs"], ["limits", "Limits"]].map(([id, name]) => el("button", { type: "button", className: "tab", data: { key: id }, aria: { role: "tab", selected: String(id === state.tab) }, onclick: () => { state.tab = id; again(); } }, name)));
+    if (state.tab === "scopes") return draw(box, ["scopes", state.scope, P.viewer, P.groups, P.units, P.principals, P.directorySessions], () => scopes(again));
     if (state.tab === "limits") return draw(box, ["limits", P.rules.length, P.principals, P.accepted, P.person, P.away.size, P.hits], () => limits(again));
     draw(box, [state, P.rules.length, P.hits, P.ready], () => (P.rules.length ? map(again) : el("p", { className: "empty" }, health())));
     box._wires?.();
@@ -72,6 +75,36 @@ function make(w) {
   }
 }
 
+// Inspect the same directory memberships used to construct the Cedar entities.
+function scopes(again) {
+  const path = u => unitPath(u.id).map(p=>p.name).join(" › ");
+  const units = [...P.units].sort((a,b)=>path(a).localeCompare(path(b)));
+  const scope = [...units,...P.groups].find(s=>s.id===state.scope) ?? units[0];
+  if (!scope || !P.principals.length) return el("p",{className:"empty"},"Directory policies are unavailable for this session.");
+  const options = (label,items,name) => el("optgroup",{label},
+    ...items.map(s=>el("option",{value:s.id,selected:s.id===scope.id},name(s))));
+  const picker = el("select",{data:{key:"scope"},onchange:e=>{state.scope=e.target.value;again();}},
+    options("Organizational units",units,path), options("Groups",P.groups,g=>g.name));
+  const members = directoryPeople().filter(p=>scope.members ? scope.members.includes(p.id) : unitPath(p.ou).some(u=>u.id===scope.id));
+  const inherited = !scope.members && restrictionSources(unitPath(scope.parent));
+  const direct = [scope.mail_blocked && "Email blocked",scope.office_only && "Office sessions required"].filter(Boolean);
+  return [
+    el("label",{className:"field"},el("span",{},"Group or organizational unit"),picker),
+    el("div",{className:"row"},el("h3",{},scope.name),policyControl(scope,members,"rules")),
+    el("p",{},direct.join(" · ") || "No restrictions set here"),
+    inherited && el("p",{className:"soft"},"Inherited · "+inherited),
+    el("p",{className:"soft"},"Restrictions from a person’s account, groups and parent units apply together. Each restriction stays in effect until all its sources are cleared."),
+    el("h3",{},"Effective policies · "+members.length),
+    el("div",{className:"scope-members"},members.map(p=>{
+      const sources = [...unitPath(p.ou),...memberships(p.id),{...p,name:"account"}];
+      return el("div",{data:{person:p.id}},face(p.id,"tiny"),el("div",{},el("b",{},p.name),
+        el("p",{className:"soft"},p.state==="active" ? restrictionSources(sources) || "No email or location restrictions"
+          : p.state==="ended" ? "Access ended" : "Suspended")));
+    })),
+    el("details",{},el("summary",{},"Cedar membership condition"),el("code",{},'principal in Team::"'+scope.id+'"')),
+  ];
+}
+
 /** The most changes each principal made in any one second, from the log. */
 function fastest() {
   const times = {};
@@ -85,7 +118,7 @@ function fastest() {
 }
 function limits() {
   const fast = fastest(), rulesOf = (kind) => el("ul", { className: "given" }, ...P.rules.filter((r) => r.kind === kind).map((r) => el("li", {}, r.about, " ", el("button", { type: "button", className: "code", onclick: () => openRules(r.id) }, r.id))));
-  const spend = PEOPLE.map((p) => whois(p.id)).filter((p) => p.state !== "ended" && p.approval_limit).sort((a, b) => b.approval_limit - a.approval_limit), top = Math.log10(Math.max(1e6, spend[0]?.approval_limit ?? 0));
+  const spend = directoryPeople().filter((p) => p.state === "active" && p.approval_limit).sort((a, b) => b.approval_limit - a.approval_limit), top = Math.log10(Math.max(1e6, spend[0]?.approval_limit ?? 0));
   return [
     el("h3", {}, "Spending"), el("p", { className: "soft" }, "How much each person may approve in one go, on a scale where each step is ten times the last."),
     el("ul", { className: "meters" }, ...spend.map((p) => el("li", {}, el("span", {}, face(p.id, "tiny"), p.name), el("span", { className: "meter" }, el("i", { style: { width: `${((Math.log10(p.approval_limit) - 5) / (top - 5)) * 100}%` } })), el("span", { className: "num" }, money(p.approval_limit))))),

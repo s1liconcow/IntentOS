@@ -121,7 +121,30 @@ fn target<L: Logic>(
     } else {
         json!({ "type": "Cell", "id": cell })
     };
-    if cmd.name == "desk.exchange" && matches!(cmd.body["channel"].as_str(), Some("email" | "inbox")) {
+    if cmd.name == "desk.receive_mail" {
+        // The simulator can inject incoming mail by address, never impersonate a
+        // member, send from that address, or use it to read the destination.
+        if cmd.body["channel"] != "inbox" || !ask(org, who, "configure_mail", &json!({"type":"Cell","id":cell}), s)?.allow {
+            return Err(Rejection::new("denied", "only a mail administrator in the office can route incoming mail"));
+        }
+        let address = cmd.body["mailbox"].as_str().unwrap_or_default();
+        if let Some((recipient, active)) = org.people.iter().find(|(p, _)| p.email == address) {
+            if !*active || recipient.team == "pending" || org.mail_blocked(&recipient.id) {
+                return Err(Rejection::new("denied", "this account cannot receive email"));
+            }
+        } else {
+            let channel = describe(logic, db, guard, &format!("mailbox_{address}"))?;
+            if channel["type"] != "Channel" || !channel["mode"].is_string() {
+                return Err(Rejection::new("not_found", "there's no such mailbox"));
+            }
+            if address.starts_with("group-") && !org.groups.values().any(|g| g.email == address && !g.mail_blocked) {
+                return Err(Rejection::new("denied", "this group cannot receive email"));
+            }
+            res["attrs"]["shared"] = json!(true);
+            res["attrs"]["mail_mode"] = channel["mode"].clone();
+            res["attrs"]["direction"] = json!("in");
+        }
+    } else if cmd.name == "desk.exchange" && matches!(cmd.body["channel"].as_str(), Some("email" | "inbox")) {
         // The sender's private mailbox is implicit. Only resolve *shared*
         // addresses through Desk, whose channel records hold the actual ACL.
         let owner = org.acts_for(who).unwrap_or(who);

@@ -6,14 +6,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { work } from "./work.mjs";
-import { access, directory, mailchat } from "./workspace.mjs";
+import { access, directory, mailchat, mailhistory, organization } from "./workspace.mjs";
 import { Client, newId, newSession, sign } from "../web/client.js";
 import { MemoryObjects, ObjectStore } from "../web/store.js";
 import { KITS } from "../web/manifests.js";
 import { CASES } from "../web/cases.js";
 import { nextMove } from "../web/crew.js";
 import { serveS3 } from "../web/s3-http.js";
-import { ACCOUNTS, AGENTS, PEOPLE, desk } from "../web/seed.js";
+import { ACCOUNTS, AGENTS, GROUPS, PEOPLE, desk } from "../web/seed.js";
 import { checkChain, readSlot } from "../web/slot.js";
 import { zstdDecompressSync } from "node:zlib";
 
@@ -55,7 +55,7 @@ async function cluster(name) {
   const who = Object.fromEntries(await Promise.all([...PEOPLE, ...AGENTS].map(async (p) => [p.id.split("_")[1], await newSession(p.id)])));
   who.graceAway = await newSession("person_grace", "abroad");
   const sessions = Object.values(who).map(({ person, session, public_key, place }) => ({ person, session, public_key, place }));
-  writeFileSync(`${dir}/enroll.json`, JSON.stringify({ people: PEOPLE, agents: AGENTS, sessions, accounts: ACCOUNTS, desk: desk() }));
+  writeFileSync(`${dir}/enroll.json`, JSON.stringify({ people: PEOPLE, agents: AGENTS, groups: GROUPS, sessions, accounts: ACCOUNTS, desk: desk() }));
   const nodes = {};
   const boot = async (id) => {
     const port = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -123,7 +123,7 @@ async function cluster(name) {
 
 const scenarios = {
   ...work,
-  access, directory, mailchat,
+  access, directory, mailchat, mailhistory, organization,
 
   // An unmodified program from 2014, with its disk in object storage. Needs root, for its mounts.
   async legacy(c) {

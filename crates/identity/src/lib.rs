@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 pub use signature::{Refused, Signed, content_digest, verify};
 use stack_cell::{Command, Db, Event, Logic, NewEvent, Rejection};
 use stack_policy::Engine;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const SETUP: &str = "service_setup";
 const SESSION_LIFE: i64 = 12 * 3600 * 1_000_000;
@@ -28,6 +28,8 @@ pub struct Person {
     pub cost_center: String,
     pub approval_limit: i64,
     pub team: String,
+    #[serde(default)]
+    pub ou: String,
     #[serde(default)]
     pub email: String,
     #[serde(default)]
@@ -42,6 +44,10 @@ impl Person {
     fn read(attrs: &str) -> serde_json::Result<Self> {
         let mut person: Self = serde_json::from_str(attrs)?;
         person.email = admin::person_address(&person.id);
+        // Initial enrollment and events from before units carry just the role.
+        if person.ou.is_empty() {
+            person.ou = format!("ou_{}", person.team);
+        }
         Ok(person)
     }
 }
@@ -58,16 +64,33 @@ pub struct Group {
     pub members: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct Unit {
+    pub id: String,
+    pub name: String,
+    pub parent: Option<String>,
+    pub mail_blocked: bool,
+    pub office_only: bool,
+}
+
+fn lineage<'a>(units: &'a BTreeMap<String, Unit>, id: &str) -> impl Iterator<Item = &'a Unit> {
+    std::iter::successors(units.get(id), |unit| units.get(unit.parent.as_ref()?))
+}
+
 struct Security {
     mail_blocked: bool,
     office_only: bool,
 }
 
-fn effective_security(person: &Person, groups: &BTreeMap<String, Group>) -> Security {
+fn effective_security(person: &Person, groups: &BTreeMap<String, Group>, units: &BTreeMap<String, Unit>) -> Security {
     let mut settings = Security { mail_blocked: person.mail_blocked, office_only: person.office_only };
     for group in groups.values().filter(|group| group.members.iter().any(|id| id == &person.id)) {
         settings.mail_blocked |= group.mail_blocked;
         settings.office_only |= group.office_only;
+    }
+    for unit in lineage(units, &person.ou) {
+        settings.mail_blocked |= unit.mail_blocked;
+        settings.office_only |= unit.office_only;
     }
     settings
 }
@@ -97,7 +120,8 @@ impl Default for Org {
     fn default() -> Self {
         let code = concat!(include_str!("org.sql"), include_str!("lib.rs"), include_str!("admin.rs"));
         Org {
-            tables: ["principal", "session", "policy_version", "org_group", "group_member", "directory_audit"].map(String::from).into(),
+            tables: ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit"]
+                .map(String::from).into(),
             projector: content_digest(code.as_bytes()),
         }
     }
@@ -135,7 +159,7 @@ impl Logic for Org {
 
     fn decide(&mut self, db: &Db, cmd: &Command) -> Result<Vec<NewEvent>, Rejection> {
         use admin::{event, sql};
-        if matches!(cmd.name.as_str(), "org.found" | "org.start_session") && cmd.actor != SETUP {
+        if matches!(cmd.name.as_str(), "org.found" | "org.start_session" | "org.seed_groups") && cmd.actor != SETUP {
             return Err(admin::denied("only the node can enroll its initial directory"));
         }
         match cmd.name.as_str() {
@@ -149,6 +173,7 @@ impl Logic for Org {
                 }
                 Ok(events)
             }
+            "org.seed_groups" => admin::seed_groups(db, &cmd.body),
             "org.start_session" => {
                 let person = text(&cmd.body, "person")?;
                 let active: bool = db
@@ -174,6 +199,7 @@ impl Logic for Org {
                 let kind = match cmd.name.as_str() {
                     "org.grant" if person_data["team"] == "pending" => {
                         person_data["team"] = json!("eng");
+                        person_data["ou"] = json!("ou_eng");
                         person_data["title"] = json!("Platform engineer");
                         person_data["profile"] = json!("engineer");
                         "org.access_granted"
@@ -218,6 +244,7 @@ impl Logic for Org {
         match name {
             "org.people" => {
                 let groups = admin::read_groups(db).map_err(sql)?;
+                let units = admin::read_units(db).map_err(sql)?;
                 let mut stmt = db.prepare("SELECT attrs, state, kind FROM principal WHERE kind IN ('person', 'agent') ORDER BY principal_id").map_err(sql)?;
                 let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).map_err(sql)?;
                 let mut people = Vec::new();
@@ -225,7 +252,7 @@ impl Logic for Org {
                     let (attrs, state, kind) = row.map_err(sql)?;
                     let mut person = if kind == "person" {
                         Person::read(&attrs).map(|p| {
-                            let settings = effective_security(&p, &groups);
+                            let settings = effective_security(&p, &groups, &units);
                             let mut projected = json!(p);
                             projected["effective_mail_blocked"] = json!(settings.mail_blocked);
                             projected["effective_office_only"] = json!(settings.office_only);
@@ -240,6 +267,7 @@ impl Logic for Org {
                 Ok(json!(people).to_string())
             }
             "org.groups" => Ok(json!(admin::read_groups(db).map_err(sql)?.into_values().collect::<Vec<_>>()).to_string()),
+            "org.units" => Ok(json!(admin::read_units(db).map_err(sql)?.into_values().collect::<Vec<_>>()).to_string()),
             "org.sessions" => {
                 let mut stmt = db.prepare(
                     "SELECT s.session_id, s.person_id, s.place, s.verified_at, s.expires_at, s.ended_at
@@ -336,6 +364,10 @@ impl Logic for Org {
             ),
             "org.group_member_added" => db.execute("INSERT INTO group_member VALUES (?, ?)", params![s("group"), s("person")]),
             "org.group_member_removed" => db.execute("DELETE FROM group_member WHERE group_id = ? AND person_id = ?", params![s("group"), s("person")]),
+            "org.unit_security_changed" => db.execute(
+                "UPDATE org_unit SET mail_blocked = ?, office_only = ? WHERE unit_id = ?",
+                params![p["mail_blocked"].as_bool(), p["office_only"].as_bool(), s("unit")],
+            ),
             other => return Err(format!("unknown event {other}")),
         };
         done.and_then(|_| db.execute(
@@ -359,6 +391,9 @@ pub struct Directory {
     pub people: Vec<(Person, bool)>, // and whether they're still here
     pub agents: BTreeMap<String, (Agent, bool)>,
     pub groups: BTreeMap<String, Group>,
+    /// Setup only provisions channels for groups it actually created.
+    pub sample_groups: BTreeSet<String>,
+    pub units: BTreeMap<String, Unit>,
     pub sessions: BTreeMap<String, SessionKey>, // live ones only
     pub engine: Engine,
 }
@@ -378,10 +413,10 @@ impl Directory {
         self.groups.get(id)
     }
     pub fn office_only(&self, id: &str) -> bool {
-        self.person(self.acts_for(id).unwrap_or(id)).is_some_and(|p| effective_security(p, &self.groups).office_only)
+        self.person(self.acts_for(id).unwrap_or(id)).is_some_and(|p| effective_security(p, &self.groups, &self.units).office_only)
     }
     pub fn mail_blocked(&self, id: &str) -> bool {
-        self.person(self.acts_for(id).unwrap_or(id)).is_some_and(|p| effective_security(p, &self.groups).mail_blocked)
+        self.person(self.acts_for(id).unwrap_or(id)).is_some_and(|p| effective_security(p, &self.groups, &self.units).mail_blocked)
     }
     /// None until `org` has been founded.
     pub fn read(db: &Db) -> Result<Option<Directory>> {
@@ -412,7 +447,13 @@ impl Directory {
             })?
             .collect::<Result<_, _>>()?;
         let groups = admin::read_groups(db)?;
+        let sample_groups = db.prepare("SELECT object_id FROM directory_audit WHERE actor = ? AND type = 'org.group_created'")?
+            .query_map([SETUP], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let units = admin::read_units(db)?;
         let mut entities = vec![json!({ "uid": stack_policy::principal(SETUP), "attrs": {}, "parents": [] })];
+        for id in units.keys() {
+            entities.push(json!({ "uid": { "type": "Team", "id": id }, "attrs": {}, "parents": [] }));
+        }
         let mut memberships: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
         for group in groups.values() {
             let team = json!({ "type": "Team", "id": group.id });
@@ -427,10 +468,15 @@ impl Directory {
                 entities.push(json!({ "uid": team, "attrs": {}, "parents": [] }));
             }
             let mut parents = vec![team];
-            if *active && let Some(groups) = memberships.remove(p.id.as_str()) {
-                parents.extend(groups);
+            if *active {
+                // The v8 schema permits Person in Team, so give the person
+                // each OU directly, keeping it distinct from role and group IDs.
+                parents.extend(lineage(&units, &p.ou).map(|unit| json!({ "type": "Team", "id": unit.id })));
+                if let Some(groups) = memberships.remove(p.id.as_str()) {
+                    parents.extend(groups);
+                }
             }
-            let settings = effective_security(p, &groups);
+            let settings = effective_security(p, &groups, &units);
             entities.push(json!({
                 "uid": stack_policy::principal(&p.id),
                 "attrs": { "cost_center": p.cost_center, "approval_limit": p.approval_limit, "mail_blocked": settings.mail_blocked, "office_only": settings.office_only },
@@ -442,6 +488,6 @@ impl Directory {
             entities.push(json!({ "uid": stack_policy::principal(&a.id), "attrs": { "owner": owner, "per_second": a.per_second, "assists": a.assists }, "parents": [] }));
         }
         let engine = Engine::load(version, &schema, &live, Value::Array(entities))?;
-        Ok(Some(Directory { people, agents, groups, sessions, engine }))
+        Ok(Some(Directory { people, agents, groups, sample_groups, units, sessions, engine }))
     }
 }

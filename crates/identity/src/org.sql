@@ -42,6 +42,30 @@ CREATE TABLE group_member (
   PRIMARY KEY (group_id, person_id)
 ) STRICT, WITHOUT ROWID;
 
+-- The same organization on a new node and on replay of a pre-OU directory.
+-- Only the local restrictions change. Descendants inherit them at read time.
+CREATE TABLE org_unit (
+  unit_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  parent TEXT REFERENCES org_unit (unit_id),
+  mail_blocked INTEGER NOT NULL DEFAULT 0 CHECK (mail_blocked IN (0, 1)),
+  office_only INTEGER NOT NULL DEFAULT 0 CHECK (office_only IN (0, 1))
+) STRICT, WITHOUT ROWID;
+
+INSERT INTO org_unit (unit_id, name, parent) VALUES
+  ('ou_halden',     'Halden Rowe', NULL),
+  ('ou_exec',       'Executive',   'ou_halden'),
+  ('ou_commercial', 'Commercial',  'ou_halden'),
+  ('ou_sales',      'Sales',       'ou_commercial'),
+  ('ou_marketing',  'Marketing',   'ou_commercial'),
+  ('ou_technology', 'Technology',  'ou_halden'),
+  ('ou_eng',        'Engineering', 'ou_technology'),
+  ('ou_it',         'IT',          'ou_technology'),
+  ('ou_operations', 'Operations',  'ou_halden'),
+  ('ou_finance',    'Finance',     'ou_operations'),
+  ('ou_people',     'People',      'ou_operations'),
+  ('ou_pending',    'Onboarding',  'ou_operations');
+
 CREATE TABLE directory_audit (
   ordinal INTEGER PRIMARY KEY,
   event_id TEXT NOT NULL,

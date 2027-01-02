@@ -61,6 +61,7 @@ export async function directory(c) {
   await read("away","desk.chat","denied");
   await send("ami","desk.exchange",mail,"denied");
   await send("ami","desk.exchange",{...mail,channel:"inbox"},"denied");
+  await send("sam","desk.receive_mail",{...mail,channel:"inbox",mailbox:"ami@halden.test"},"denied");
   await send("ami","desk.post",{channel:"chan_sales",text:"Still internal"});
   c.who.old = c.who.ami;
   c.who.ami = await issue("office", c.who.old.session);
@@ -137,6 +138,7 @@ export async function mailchat(c) {
   await simulate("deliver","denied");
   await send("ada","desk.exchange",reply,"denied");
   await set("out");
+  await send("sam","desk.receive_mail",{...envelope,internet_id:"two@northstar.test"},"denied");
   await simulate("deliver");
   await simulate("reply","denied");
   await set("both");
@@ -146,6 +148,32 @@ export async function mailchat(c) {
   assert.deepEqual(conversation.map(m=>m.mail?.direction),["in",undefined,"out","in"]);
   assert.ok(conversation.slice(1).every(m=>m.thread===thread));
   assert.equal(conversation.at(-1).text,"Confirmed.");
+  // An operator routes by To and In-Reply-To without access to the chat.
+  const follow = {...envelope, internet_id:"two@northstar.test", in_reply_to:"msg_"+outgoing+"@halden.test",
+    subject:"Re: Order 12", message:"Arriving tomorrow."};
+  await send("ada","desk.receive_mail",follow,"denied");
+  await send("sam","desk.receive_mail",{...follow,endpoint:"intruder@example.com"},"denied");
+  await send("sam","desk.receive_mail",{...follow,mailbox:"ada@halden.test"},"not_found");
+  await send("sam","desk.receive_mail",{...follow,endpoint:"marta@oriel.test"},"not_found");
+  await send("sam","desk.receive_mail",follow);
+  const routed = (await messages("ada")).at(-1);
+  assert.deepEqual([routed.thread,routed.text,routed.mail.subject],[thread,follow.message,mail.subject]);
+  await send("sam","desk.receive_mail",follow,"rejected");
+  await send("ada","desk.exchange",{...follow, in_reply_to:envelope.internet_id, internet_id:"three@northstar.test"});
+  assert.equal((await messages("grace")).at(-1).thread,thread);
+  await send("sam","desk.receive_mail",{...envelope,mailbox:"nobody@halden.test"},"not_found");
+  await send("sam","desk.receive_mail",{...envelope,mailbox:"channel-engineering@halden.test"},"denied");
+  await send("sam","desk.receive_mail",{...envelope,mailbox:"channel-sales@halden.test"});
+  assert.ok((await read("lena","desk.chat")).some(m=>m.mail?.mailbox==="channel-sales@halden.test" && m.channel==="chan_sales"));
+  const privateMail = await send("sam","desk.receive_mail",{...envelope,mailbox:"ada@halden.test"});
+  assert.ok((await read("ada","desk.chat")).some(m=>m.channel==="chan_mail_ada" && m.id==="msg_"+privateMail && m.author===address));
+  assert.ok((await read("ada","desk.exchanges")).some(x=>x.id==="link_"+privateMail && x.owner==="person_ada"));
+  assert.deepEqual(await read("sam","desk.exchanges"),[]);
+  assert.ok(!(await read("sam","desk.chat")).some(m=>m.mail));
+  await history("sam","msg_"+privateMail,"not_found");
+  await history("sam","link_"+privateMail,"not_found");
+  await history("sam",routed.id,"not_found");
+  await history("sam",routed.mail.link,"not_found");
   await change("remove","grace");
   assert.ok((await read("sam","org.audit")).some(e=>e.type==="org.group_member_removed"
     && e.object===group && e.actor==="person_sam" && e.person==="person_grace"));
@@ -162,6 +190,65 @@ export async function mailchat(c) {
   assert.ok((await read("ada","desk.chat")).some(m=>m.channel==="chan_mail_ada" && m.mail.mailbox==="ada@halden.test"));
   assert.ok(!(await read("sam","desk.channels")).some(x=>x.id==="chan_mail_ada"));
   await c.agree();
+}
+
+export async function mailhistory(c) {
+  const {send,read} = api(c);
+  const mailbox = "ada@halden.test";
+  const thread = "msg_"+await send("ada","desk.exchange",{...mail,channel:"inbox",mailbox});
+  // Fill the recent page, leaving room for the per-person rate limit.
+  const authors = ["ada","mei","nadia","grace","sam","imogen","tomas","lena","ravi","theo"];
+  for (let i=0;i<4;i++) {
+    if (i) await new Promise(resolve=>setTimeout(resolve,1100));
+    for (let j=0;j<10;j++) await Promise.all(authors.map(a=>
+      send(a,"desk.post",{channel:"chan_everyone",text:"Update "+i+"."+j})));
+  }
+  const page = await read("ada","desk.chat");
+  assert.equal(page.filter(m=>m.channel==="chan_everyone").length,400);
+  assert.ok(page.some(m=>m.id===thread && m.mail.mailbox===mailbox));
+  assert.ok(!(await read("sam","desk.chat")).some(m=>m.id===thread));
+  await send("ada","desk.exchange",{...mail,thread,mailbox});
+}
+
+export async function organization(c) {
+  const {send,read} = api(c);
+  const groups = await read("ada","org.groups"), units = await read("ada","org.units");
+  assert.equal(groups.length,3);
+  assert.equal(units.find(u=>u.id==="ou_sales").parent,"ou_commercial");
+  assert.ok((await read("ada","org.people")).filter(p=>p.id.startsWith("person_")).every(p=>units.some(u=>u.id===p.ou)));
+  const launch = "group_launch", channel = "chan_"+launch;
+  const [sample] = (await read("tomas","desk.chat")).filter(m=>m.channel===channel);
+  assert.equal(sample.mail.mailbox,"group-launch@halden.test");
+  assert.equal(sample.author,"marta@oriel.test");
+  assert.ok(!(await read("lena","desk.chat")).some(m=>m.id===sample.id));
+  const reply = {...mail,mailbox:sample.mail.mailbox,thread:sample.id,endpoint:sample.author};
+  const exchange = "link_"+await send("tomas","desk.exchange",reply);
+  const restrict = {unit:"ou_commercial",office_only:false,mail_blocked:true};
+  await send("ada","org.set_unit_security",restrict,"denied");
+  await send("sam","org.set_unit_security",{...restrict,unit:"ou_halden"},"denied");
+  await send("sam","org.set_unit_security",restrict);
+  await c.agree();
+  const deliver = expected => send("tomas","desk.simulate",{exchange,outcome:"deliver"},expected);
+  await deliver("denied");
+  await send("tomas","desk.exchange",reply,"denied");
+  await send("sam","desk.receive_mail",{...mail,mailbox:"imogen@halden.test",channel:"inbox"},"denied");
+  await send("tomas","desk.post",{channel,thread:sample.id,text:"Private planning still works"});
+  await send("sam","org.update_user",{person:"person_tomas",ou:"ou_eng"});
+  await c.agree();
+  assert.ok(!(await read("tomas","desk.channels")).some(c=>c.id==="chan_engineering"));
+  await deliver();
+  await send("victoria","org.update_group",{group:launch,mail_blocked:true});
+  await c.agree();
+  await send("tomas","desk.exchange",reply,"denied");
+  await send("sam","desk.receive_mail",{...mail,mailbox:reply.mailbox,channel:"inbox"},"denied");
+  await send("victoria","org.update_group",{group:launch,mail_blocked:false});
+  await send("victoria","org.set_unit_security",{unit:"ou_technology",office_only:true,mail_blocked:false});
+  await c.agree();
+  await send("sam","org.set_unit_security",{unit:"ou_technology",office_only:false,mail_blocked:false},"denied");
+  await read("graceAway","desk.channels","denied");
+  await send("tomas","desk.exchange",reply);
+  await send("imogen","desk.exchange",reply,"denied");
+  assert.ok((await read("sam","org.audit")).some(e=>e.type==="org.unit_security_changed" && e.object==="ou_commercial"));
 }
 
 export async function access(c) {

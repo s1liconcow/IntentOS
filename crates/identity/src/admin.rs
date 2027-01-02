@@ -1,11 +1,11 @@
 //! The directory's transactional account, group and session changes.
 
-use crate::{Group, Person, effective_security, text};
+use crate::{Group, Person, Security, Unit, effective_security, lineage, text};
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, ParsedPublicKey};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use stack_cell::{Command, Db, NewEvent, Rejection, now_micros};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const EXECUTIVE: &str = "person_victoria";
 const STARTER: &str = "person_mina";
@@ -116,7 +116,7 @@ pub(crate) fn manages(actor: &Person, target: &Person) -> Result<(), Rejection> 
     Ok(())
 }
 
-fn validate_profile(p: &Person, actor: &Person) -> Result<(), Rejection> {
+fn validate_profile(db: &Db, p: &Person, actor: &Person) -> Result<(), Rejection> {
     if !["eng", "finance", "people", "marketing", "sales", "it", "exec"].contains(&p.team.as_str()) {
         return Err(invalid("choose a directory role"));
     }
@@ -125,6 +125,10 @@ fn validate_profile(p: &Person, actor: &Person) -> Result<(), Rejection> {
     }
     if !(0..=10_000_000_000).contains(&p.approval_limit) {
         return Err(invalid("choose an approval limit between 0 and 10000000000"));
+    }
+    let units = read_units(db).map_err(sql)?;
+    if p.ou == "ou_pending" || !units.contains_key(&p.ou) || units.values().any(|u| u.parent.as_ref() == Some(&p.ou)) {
+        return Err(invalid("choose a department for this account"));
     }
     manages(actor, p)
 }
@@ -154,19 +158,21 @@ fn create_user(db: &Db, body: &Value, actor: &Person) -> Result<NewEvent, Reject
     if exists {
         return Err(rejected("this account ID is already in use"));
     }
+    let team = text(body, "team")?;
     let user = Person {
         email: person_address(&id),
         id,
         name: required_text(text(body, "name")?, "name")?.into(),
         title: required_text(text(body, "title")?, "title")?.into(),
-        team: text(body, "team")?.into(),
+        team: team.into(),
+        ou: if body.get("ou").is_some() { text(body, "ou")?.into() } else { format!("ou_{team}") },
         cost_center: text(body, "cost_center")?.into(),
         approval_limit: body["approval_limit"].as_i64().unwrap_or_default(),
         profile: None,
         mail_blocked: false,
         office_only: false,
     };
-    validate_profile(&user, actor)?;
+    validate_profile(db, &user, actor)?;
     Ok(event("org.person_added", &user.id, json!(user)))
 }
 
@@ -197,7 +203,12 @@ fn change_user(db: &Db, cmd: &Command, actor: &Person) -> Result<NewEvent, Rejec
             if let Some(limit) = body["approval_limit"].as_i64() {
                 user.approval_limit = limit;
             }
-            validate_profile(&user, actor)?;
+            if body.get("ou").is_some() {
+                user.ou = text(body, "ou")?.into();
+            } else if prior["team"] != user.team {
+                user.ou = format!("ou_{}", user.team);
+            }
+            validate_profile(db, &user, actor)?;
             if id == EXECUTIVE && user.team != "exec" {
                 return Err(denied("the founding executive retains the executive role"));
             }
@@ -219,12 +230,7 @@ fn change_user(db: &Db, cmd: &Command, actor: &Person) -> Result<NewEvent, Rejec
         }
         "org.restore_user" if state == "suspended" => Ok(event("org.person_restored", id, json!({ "person": id }))),
         "org.set_user_security" if state != "ended" => {
-            let mail_blocked = body["mail_blocked"]
-                .as_bool()
-                .ok_or_else(|| invalid("mail_blocked must be true or false"))?;
-            let office_only = body["office_only"]
-                .as_bool()
-                .ok_or_else(|| invalid("office_only must be true or false"))?;
+            let Security { mail_blocked, office_only } = security(body)?;
             if mail_blocked == user.mail_blocked && office_only == user.office_only {
                 return Err(rejected("the account's security settings are unchanged"));
             }
@@ -307,7 +313,7 @@ fn issue_session(db: &Db, body: &Value, actor: &Person) -> Result<Vec<NewEvent>,
     if !agent && !matches!(place, "office" | "abroad") {
         return Err(invalid("choose office or abroad for the session"));
     }
-    if place == "abroad" && effective_security(&target, &read_groups(db).map_err(sql)?).office_only {
+    if place == "abroad" && effective_security(&target, &read_groups(db).map_err(sql)?, &read_units(db).map_err(sql)?).office_only {
         return Err(denied("this user can sign in only from the office"));
     }
     let key = text(body, "public_key")?;
@@ -397,27 +403,104 @@ pub(crate) fn read_groups(db: &Db) -> rusqlite::Result<BTreeMap<String, Group>> 
     Ok(groups)
 }
 
+pub(crate) fn read_units(db: &Db) -> rusqlite::Result<BTreeMap<String, Unit>> {
+    db.prepare("SELECT unit_id, name, parent, mail_blocked, office_only FROM org_unit")?
+        .query_map([], |r| {
+            let unit = Unit { id: r.get(0)?, name: r.get(1)?, parent: r.get(2)?, mail_blocked: r.get(3)?, office_only: r.get(4)? };
+            Ok((unit.id.clone(), unit))
+        })?
+        .collect()
+}
+
+fn security(body: &Value) -> Result<Security, Rejection> {
+    Ok(Security {
+        mail_blocked: body["mail_blocked"].as_bool().ok_or_else(|| invalid("mail_blocked must be true or false"))?,
+        office_only: body["office_only"].as_bool().ok_or_else(|| invalid("office_only must be true or false"))?,
+    })
+}
+
+fn change_unit(db: &Db, body: &Value, actor: &Person) -> Result<NewEvent, Rejection> {
+    let id = text(body, "unit")?;
+    let units = read_units(db).map_err(sql)?;
+    let unit = units.get(id).ok_or_else(|| missing("organizational unit"))?;
+    let Security { mail_blocked, office_only } = security(body)?;
+    // Check the entire subtree, including administrators who could be restored.
+    let relaxes = (unit.mail_blocked && !mail_blocked) || (unit.office_only && !office_only);
+    let mut stmt = db.prepare("SELECT attrs FROM principal WHERE kind = 'person' AND state != 'ended'").map_err(sql)?;
+    for row in stmt.query_map([], |r| r.get::<_, String>(0)).map_err(sql)? {
+        let target = Person::read(&row.map_err(sql)?).map_err(|e| rejected(e.to_string()))?;
+        if (target.id != actor.id || relaxes) && lineage(&units, &target.ou).any(|u| u.id == id) {
+            manages(actor, &target)?;
+        }
+    }
+    if mail_blocked == unit.mail_blocked && office_only == unit.office_only {
+        return Err(rejected("the unit's security settings are unchanged"));
+    }
+    Ok(event("org.unit_security_changed", id, json!({ "unit": id, "mail_blocked": mail_blocked, "office_only": office_only })))
+}
+
+fn create_group(db: &Db, body: &Value) -> Result<Option<NewEvent>, Rejection> {
+    let slug = slug(body)?;
+    let id = format!("group_{slug}");
+    let exists: bool = db
+        .query_row("SELECT EXISTS(SELECT 1 FROM org_group WHERE group_id = ?)", [&id], |r| r.get(0))
+        .map_err(sql)?;
+    if exists {
+        return Ok(None);
+    }
+    let name = required_text(text(body, "name")?, "name")?;
+    let description = body["description"].as_str().unwrap_or_default().trim();
+    if name.chars().count() > 100 || description.chars().count() > 250 {
+        return Err(invalid("group name or description is too long"));
+    }
+    Ok(Some(event(
+        "org.group_created",
+        &id,
+        json!({
+            "id": id, "slug": slug, "name": name, "description": description, "email": format!("group-{slug}@{MAIL_DOMAIN}"),
+            "mail_blocked": body["mail_blocked"].as_bool().unwrap_or(false), "office_only": body["office_only"].as_bool().unwrap_or(false),
+        }),
+    )))
+}
+
+/// The setup command bypasses the public manifest. Limit it to fresh,
+/// unrestricted groups and never add members to a group an admin already owns.
+pub(crate) fn seed_groups(db: &Db, body: &Value) -> Result<Vec<NewEvent>, Rejection> {
+    let mut created = BTreeSet::new();
+    let mut events = Vec::new();
+    for group in body["groups"].as_array().ok_or_else(|| invalid("provide a list of groups"))? {
+        let fields = group.as_object().ok_or_else(|| invalid("provide group details"))?;
+        if fields.keys().any(|key| !matches!(key.as_str(), "slug" | "name" | "description" | "members")) {
+            return Err(invalid("unexpected sample group field"));
+        }
+        text(group, "description")?;
+        let Some(new) = create_group(db, group)? else { continue };
+        let id = new.object.clone();
+        if !created.insert(id.clone()) {
+            return Err(invalid("duplicate sample group"));
+        }
+        events.push(new);
+        let mut seen = BTreeSet::new();
+        for member in group["members"].as_array().ok_or_else(|| invalid("provide group members"))? {
+            let member = member.as_str().filter(|s| s.starts_with("person_") && s.len() <= 80)
+                .ok_or_else(|| invalid("provide a person ID"))?;
+            if !seen.insert(member) {
+                continue;
+            }
+            match person(db, member) {
+                Ok((p, state)) if state == "active" && p.team != "pending" => {
+                    events.push(event("org.group_member_added", &id, json!({ "group": id, "person": member })));
+                }
+                Err(e) if e.code != "not_found" => return Err(e),
+                _ => {}
+            }
+        }
+    }
+    Ok(events)
+}
+
 fn change_group(db: &Db, cmd: &Command, actor: &Person) -> Result<NewEvent, Rejection> {
     let body = &cmd.body;
-    if cmd.name == "org.create_group" {
-        let slug = slug(body)?;
-        let id = format!("group_{slug}");
-        let exists: bool = db
-            .query_row("SELECT EXISTS(SELECT 1 FROM org_group WHERE group_id = ?)", [&id], |r| r.get(0))
-            .map_err(sql)?;
-        if exists {
-            return Err(rejected("this group ID is already in use"));
-        }
-        return Ok(event(
-            "org.group_created",
-            &id,
-            json!({
-                "id": id, "slug": slug, "name": required_text(text(body, "name")?, "name")?,
-                "description": body["description"].as_str().unwrap_or_default().trim(), "email": format!("group-{slug}@{MAIL_DOMAIN}"),
-                "mail_blocked": body["mail_blocked"].as_bool().unwrap_or(false), "office_only": body["office_only"].as_bool().unwrap_or(false),
-            }),
-        ));
-    }
     let id = text(body, "group")?;
     let group = read_groups(db).map_err(sql)?.remove(id).ok_or_else(|| missing("group"))?;
     if cmd.name == "org.update_group" {
@@ -425,10 +508,11 @@ fn change_group(db: &Db, cmd: &Command, actor: &Person) -> Result<NewEvent, Reje
         let description = body["description"].as_str().unwrap_or(&group.description).trim();
         let mail_blocked = body["mail_blocked"].as_bool().unwrap_or(group.mail_blocked);
         let office_only = body["office_only"].as_bool().unwrap_or(group.office_only);
+        let relaxes = (group.mail_blocked && !mail_blocked) || (group.office_only && !office_only);
         if mail_blocked != group.mail_blocked || office_only != group.office_only {
             for member in &group.members {
                 let (target, _) = person(db, member)?;
-                if actor.id != target.id {
+                if actor.id != target.id || relaxes {
                     manages(actor, &target)?;
                 }
             }
@@ -447,7 +531,7 @@ fn change_group(db: &Db, cmd: &Command, actor: &Person) -> Result<NewEvent, Reje
         ));
     }
     let member = text(body, "person")?;
-    if (group.office_only || group.mail_blocked) && actor.id != member {
+    if (group.office_only || group.mail_blocked) && (actor.id != member || cmd.name == "org.remove_group_member") {
         manages(actor, &person(db, member)?.0)?;
     }
     let has_member = group.members.iter().any(|p| p == member);
@@ -473,7 +557,9 @@ pub(crate) fn decide(db: &Db, cmd: &Command) -> Result<Vec<NewEvent>, Rejection>
         "org.update_user" | "org.suspend_user" | "org.restore_user" | "org.set_user_security" => change_user(db, cmd, &actor)?,
         "org.issue_session" => return issue_session(db, body, &actor),
         "org.revoke_session" => revoke_session(db, body, &actor)?,
-        "org.create_group" | "org.update_group" | "org.add_group_member" | "org.remove_group_member" => change_group(db, cmd, &actor)?,
+        "org.set_unit_security" => change_unit(db, body, &actor)?,
+        "org.create_group" => create_group(db, body)?.ok_or_else(|| rejected("this group ID is already in use"))?,
+        "org.update_group" | "org.add_group_member" | "org.remove_group_member" => change_group(db, cmd, &actor)?,
         _ => return Err(invalid("no such command")),
     };
     Ok(vec![event])

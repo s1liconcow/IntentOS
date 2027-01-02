@@ -10,7 +10,7 @@ For a built zip, run `python3 -m http.server 8787 --bind 127.0.0.1` in the unzip
 
 To build from source, run `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists what it needs.
 
-The company is initialized with the current Cedar policy and agent scopes. This build starts a fresh company in `intentos-desk-8`. It leaves v7 and earlier IndexedDB stores in place. There is no automatic migration.
+The company is initialized with the current Cedar policy and agent scopes. This build reuses `intentos-desk-8`. On upgrade, existing users get a default organizational unit based on their department. Setup adds missing sample groups once and skips any group ID that is already in use. It leaves v7 and earlier IndexedDB stores in place.
 
 ## Run the company rehearsal
 
@@ -25,20 +25,21 @@ Start with [critical user journeys by role](CUJ.md). The walkthroughs use the de
 ### Administer the workspace
 
 1. As Victoria or Sam in the office, open the account menu and choose **Open People Directory**. In **Users**, create an account, select its department, cost center and approval limit, then use **Manage sessions → Enroll session**. Switch accounts to see the new person's apps and channels.
-2. In **Groups**, create a group and add a colleague. The creator joins first. The group gets a private channel and an address such as `group-ops@halden.test`. Members can read earlier messages. Removing a member withdraws access to the channel and its mail history when the directory change reaches the serving node.
-3. Use **Security settings** or edit a group to block email or require office sessions. A restriction on any group applies to the member across the workspace. It also applies to their delegated work. A mail block stops transport while preserving access to internal conversation history.
-4. Use **Sessions** to rotate or revoke keys and **Audit log** to inspect directory changes. Suspending someone revokes their keys and their agents' keys. Restoration requires new enrollment. Ending access also removes group memberships. Only executives can assign or manage administrator roles. Moving into an administrator role requires new keys.
+2. Open **People → Directory → Org map**. Expand a branch or search for a unit, group or person. Select a person to open their profile, or a group name to see all its members. The sample workspace has 12 organizational units (OUs). Assign people to a department in **Edit profile**. OU assignment controls policy inheritance and leaves the person's role and team access separate.
+3. In **Groups**, try Product launch, Purchasing or Incident response. Create a group and add a colleague. The creator joins first. The group gets a private channel and an address such as `group-ops@halden.test`. Members can read earlier messages. Removing a member withdraws access to the channel and its mail history when the directory change reaches the serving node.
+4. In **Policy → Groups & OUs**, choose a scope, inspect the people it covers and edit its email and office-session restrictions. The shields in **Org map** open the same controls. A restriction on **Commercial** covers Sales and Marketing. If **Product launch** also blocks email, clearing Commercial’s block leaves members of Product launch restricted. User, group and ancestor OU restrictions all apply, including to delegated work. A mail block preserves access to existing conversations. Cedar can check membership with `principal in Team::"group_launch"` or `principal in Team::"ou_commercial"`.
+5. Use **Sessions** to rotate or revoke keys and **Audit log** to inspect directory changes. Suspending someone revokes their keys and their agents' keys. Restoration requires new enrollment. Ending access also removes group memberships. Only executives can assign or manage administrator roles. Moving into an administrator role requires new keys.
 
-Sessions last 12 hours. The founding executive's office session can recover on reload after all her office keys expire. The other accounts need an administrator to enroll fresh keys. Office and travel are simulated session attributes. These keys live together in one demo browser. Use fictional data.
+An executive must clear a group or OU restriction on an IT administrator, including by removing them from a restricted group. Sessions last 12 hours. The founding executive's office session can recover on reload after all her office keys expire. The other accounts need an administrator to enroll fresh keys. Office and travel are simulated session attributes. These keys live together in one demo browser. Use fictional data.
 
 ### Handle email in chat
 
-1. Switch to Lena Brandt and open **Sales** in chat. Choose the envelope, then **Incoming email**. Enter an example or import [order.eml](docs/order.eml). Check the address and text before accepting. The node records the receipt and chat message together.
-2. Switch to Tomas Varga. Open Sales and choose **Reply by email**. Review the sender, recipient and message, then queue it. **Simulate delivery** updates the thread. **Save .eml** exports the individual message. **Outside world → Activity → Simulate reply** adds the correspondent's reply to the thread.
-3. **Add note** keeps a reply internal. For a new outbound message, use **Compose email** or **Email this message** on one of your own top-level posts in a mail-enabled channel. The external recipient sees only the text you approve. The personal address opens a private **My mail** channel on first use.
-4. In the office, Victoria or Sam can set each shared address to **Off**, **Receive only**, **Send only** or **Send and receive** in **Outside world → Mail routing**. Sales and new groups start with both directions enabled. Routing administration grants no read access by itself. Delivery and retries check current policy again.
+1. As Victoria Hale, open **Product launch** in chat. Choose **Reply** under Marta’s **Launch briefing**. The thread shows the correspondent and sending mailbox. Type and press Enter or **Reply** to send through the simulator. **Internal note** uses a separate draft visible only in chat. Ordinary chat posts stay internal.
+2. Drag [order.eml](docs/order.eml) onto chat or choose **Incoming email** in the channel list. Review the message. Its **To** address determines the destination even if another chat is open. The node records the receipt and chat message together. Try `ada@halden.test` for Ada’s private **My mail**, `group-launch@halden.test` for Product launch, or `channel-sales@halden.test` for Sales.
+3. Members can simulate mail to their own inboxes and shared chats. In the office, Victoria or Sam can route to other people and enabled shared addresses. Routing grants no read access. Switch to the recipient to see the message. Set directions in **Outside world → Mail routing**. Delivery and retries check current restrictions again.
+4. Use **Save .eml** on a message to export just that email. **Outside world → Activity → Simulate reply** adds the correspondent’s response to the thread. To start a new outbound conversation, choose **New email** or **Email this message** on one of your top-level posts in a mail-enabled channel. New outbound conversations use the simulator’s manual queue.
 
-The transport simulates delivery to three approved contacts on `.test` domains. Imports support a single plain-text UTF-8 message up to 64 KB with one sender and one recipient, a 160-character subject and 2,400 characters of text. Sender headers are unverified. The importer rejects HTML and attachments. A repeated Message-ID is refused for that mailbox. In-Reply-To can reference a loaded message with the same mailbox and correspondent.
+The transport simulates delivery to three approved contacts on `.test` domains. Imports support a single plain-text UTF-8 message up to 64 KB with one sender and one recipient, a 160-character subject and 2,400 characters of text. Sender headers are unverified. The importer rejects HTML and attachments. A repeated Message-ID is refused for that mailbox. Desk resolves In-Reply-To against the mailbox history and requires the same correspondent.
 
 ### Ship an app change
 
@@ -99,7 +100,7 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 | Path | What it does |
 |---|---|
 | `apps/desk` | Thin apps, workflows, review invitations, public fields, budgets, chat and artifacts |
-| `crates/identity/src/admin.rs`, `web/directory.js` | Accounts, group membership, restrictions and session management |
+| `crates/identity/src/admin.rs`, `web/directory.js`, `web/org-map.js` | Accounts, group membership, OU inheritance, restrictions and session management |
 | `apps/desk/src/mail.rs`, `web/mail.js`, `web/email.js` | Mail routing, chat messages, delivery controls and plain-text email files |
 | `apps/desk/src/forge.rs`, `web/forge.js`, `web/git.js` | Git revisions, reviews, builds, merges and bundle export |
 | `apps/desk/src/jobs.rs`, `web/jobs.js` | Signed instructions, execution receipts, worker and scheduler |
@@ -131,8 +132,8 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 
 | Command | Covers |
 |---|---|
-| `./build.sh native && node tests/cluster.mjs directory access mailchat` | Account lifecycle, roles, key revocation, group membership, delegated access, private histories and direction checks |
-| `node tests/email.mjs && node tests/page.mjs "" directory mailchat` | Email parsing, directory administration, import, shared replies, private notes and export. Start the local server first |
+| `./build.sh native && node tests/cluster.mjs directory access mailchat mailhistory organization` | Account lifecycle, roles, key revocation, group and OU controls, delegated access, private histories and delivery checks |
+| `node tests/email.mjs && node tests/page.mjs "" directory mailchat inbound scopes` | Directory, policy inheritance, message routing, chat replies, private notes and export. Start the local server first |
 | `./build.sh native && RECEIPTS=/tmp/receipts.json node tests/cluster.mjs enterprise banking outside departments` | All 84 journeys and negative tests for signed handoffs, policy, privacy, stale bank attempts and department dependencies |
 | `node tests/page.mjs "" practice outside` | Rehearse in two browser kernels, verify the receipt download and test manual sign-off, delivery, payroll and bank reconciliation. Start `node serve.mjs` first |
 | `node tests/upload.mjs` | Offline check of the two Pages manifests and missing asset upload |

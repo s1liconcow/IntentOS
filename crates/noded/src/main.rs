@@ -57,6 +57,8 @@ struct Enroll {
     accounts: Value,
     #[serde(default)]
     agents: Vec<Value>,
+    #[serde(default)]
+    groups: Vec<Value>,
     /// What the `desk` cell starts with: apps, records and messages, and then the cases its engines work out.
     #[serde(default)]
     desk: Value,
@@ -122,8 +124,18 @@ fn main() -> Result<()> {
             Value::Array(parts) => parts,
             whole => vec![whole],
         };
-        let fill = parts.into_iter().enumerate()
+        let mut fill: Vec<_> = parts.into_iter().enumerate()
             .map(|(i, part)| setup(if i == 0 { FILL_DESK.into() } else { format!("{FILL_DESK}{i}") }, "desk.import", part)).collect();
+        for group in &enroll.groups {
+            let slug = group["slug"].as_str().context("sample group slug")?;
+            let id = format!("group_{slug}");
+            fill.push(setup(format!("cmd_group{slug}"), "desk.import", json!({"sample_group":id})));
+            if let Some(example) = group.get("example") {
+                fill.push(setup(format!("cmd_mail{slug}"), "desk.import", json!({
+                    "sample_group":id,"example":example,"owner":group["members"][0],
+                })));
+            }
+        }
         let cells = vec![
             start_org(&n, &enroll)?,
             start_app(&n, "books/us", books, vec![setup(OPEN_BOOKS.into(), "books.open_entity", json!({ "accounts": enroll.accounts }))]),
@@ -145,6 +157,12 @@ fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
         "live": include_str!("../../../policy/live.cedar"),
     });
     let mut chores = vec![setup("cmd_foundorg".into(), "org.found", json!({ "policy": policy, "people": enroll.people, "agents": enroll.agents }))];
+    if !enroll.groups.is_empty() {
+        let groups: Vec<_> = enroll.groups.iter().map(|g| json!({
+            "slug":g["slug"], "name":g["name"], "description":g["description"], "members":g["members"]
+        })).collect();
+        chores.push(setup("cmd_samplegroups".into(), "org.seed_groups", json!({"groups":groups})));
+    }
     for s in &enroll.sessions {
         let id = s["session"].as_str().context("session")?.replace('_', "");
         chores.push(setup(format!("cmd_{id}"), "org.start_session", s.clone()));
@@ -206,10 +224,9 @@ fn start_app(node: &Arc<Node>, id: &'static str, app: App, first: Vec<Command>) 
         }),
         current: Box::new(|_| {}),
         chores: Box::new(move |cell| {
-            if n.directory().is_none() {
-                return vec![];
-            }
-            first.iter().filter(|c| !cell.has_run(&c.id)).cloned().collect()
+            let Some(org) = n.directory() else { return vec![] };
+            first.iter().filter(|c| !cell.has_run(&c.id) &&
+                c.body["sample_group"].as_str().is_none_or(|id| org.sample_groups.contains(id))).cloned().collect()
         }),
         probe: false,
         wrapped: None,

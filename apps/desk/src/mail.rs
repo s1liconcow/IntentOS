@@ -71,6 +71,22 @@ fn personal(person: &str) -> Result<Json, Rejection> {
     )
 }
 
+// The node has checked the operator, the recipient directory and mail policy.
+// Private receipts belong to the addressee, never to the routing operator.
+pub fn receive(cmd: &Command, p: &Json) -> Result<Vec<NewEvent>, Rejection> {
+    if p["channel"] != "inbox" {
+        return Err(broken("only incoming email can be routed"));
+    }
+    let address = str_of(p, "mailbox")?;
+    let slug = address.strip_suffix("@halden.test").ok_or_else(missing)?;
+    if slug.starts_with("group-") || slug.starts_with("channel-") {
+        shared(address)?;
+        outside::send(cmd, p, &cmd.actor)
+    } else {
+        outside::send(cmd, p, &format!("person_{}", word(slug)?))
+    }
+}
+
 fn message(
     cmd: &Command,
     id: &str,
@@ -132,6 +148,22 @@ pub fn bridge(cmd: &Command, p: &Json, mut envelope: Json) -> Result<Vec<NewEven
     }
     let mut root = new_id(cmd, "msg");
     let mut title = subject.to_string();
+    // Resolve RFC references against the full mailbox, even when the operator
+    // cannot read it or the message is outside the client's recent chat page.
+    if let Some(parent) = p["in_reply_to"].as_str() {
+        if !inbound || p["thread"].is_string() {
+            return Err(broken("use one incoming email reference"));
+        }
+        let original = rows(
+            "SELECT e.root,e.subject FROM message m JOIN exchange e ON m.mail_link=e.exchange_id
+             WHERE m.channel_id=? AND e.mailbox=? AND e.endpoint=?
+             AND coalesce(e.internet_id,m.message_id || '@halden.test')=?",
+            &[text(cid), text(address), text(str_of(&envelope, "endpoint")?), text(parent)],
+            "root subject",
+        )?.pop().ok_or_else(|| no("not_found", "the referenced email is unavailable"))?;
+        root = str_of(&original, "root")?.to_owned();
+        title = str_of(&original, "subject")?.to_owned();
+    }
     if let Some(thread) = p["thread"].as_str() {
         let original = rows("SELECT e.subject,e.endpoint FROM message m JOIN exchange e ON m.mail_link=e.exchange_id
             WHERE m.channel_id=? AND m.message_id=? AND m.thread_id IS NULL AND e.mailbox=?",
@@ -181,12 +213,14 @@ pub fn incoming_reply(cmd: &Command, x: &Json, p: &Json) -> Result<NewEvent, Rej
 }
 
 pub fn chat() -> Result<Json, Rejection> {
-    // Include the root of each recent thread even when it predates this page.
+    // Keep active inbox threads addressable from Activity, even when newer
+    // traffic has pushed them off the recent page. Apply the same channel ACL.
     let sql = "WITH recent AS (SELECT message_id,thread_id FROM message ORDER BY ordinal DESC LIMIT 400)
         SELECT m.message_id,m.channel_id,m.thread_id,m.author,m.acting_for,m.said_at,m.text,m.about_id,
                m.mail_link,m.direction,x.endpoint,x.mailbox,x.subject,x.status,x.internet_id
         FROM message m LEFT JOIN exchange x ON m.mail_link=x.exchange_id
-        WHERE m.message_id IN (SELECT message_id FROM recent UNION SELECT thread_id FROM recent)
+        WHERE m.message_id IN (SELECT message_id FROM recent UNION SELECT thread_id FROM recent
+            UNION SELECT root FROM exchange WHERE channel='inbox' AND status='Received')
         ORDER BY m.ordinal";
     let mut found = in_channels(rows(
         sql,

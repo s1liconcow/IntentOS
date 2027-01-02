@@ -471,6 +471,58 @@ mark { color: inherit; border-radius: 3px; background: #ffd9d2; box-shadow: inse
 .directory-address input { flex: 1 1 10rem; min-width: 0; }
 .directory-editor .error:empty { display: none; }
 
+/* People · the company and its organizational units. */
+.org-map { display: grid; gap: 12px; line-height: 1.35; }
+.org-map header, .org-company { display: flex; align-items: center; gap: 6px; }
+.org-map > header { background: var(--lift); border-radius: 9px; padding: 7px 10px; flex-wrap: wrap; }
+.org-company { gap: 8px; flex-wrap: wrap; }
+.org-company svg { color: var(--accent); }
+.org-policy { margin-inline-start: auto; font-size: 13px; color: var(--accent); min-height: 30px; }
+.org-map > .org-branches { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); align-items: start; }
+.org-map > .org-branches > .org-unit { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--solid); }
+@container (min-width: 840px) {
+  .org-map > .org-branches > .org-unit::before { content: ""; position: absolute; inset: -13px auto auto 50%; border-inline-start: 1px solid var(--line); height: 12px; }
+}
+.org-map > .org-branches > .org-unit > header { background: var(--lift); border-radius: 9px; padding: 3px; }
+.org-unit header { gap: 0; }
+.org-unit .org-policy { border-color: transparent; padding: 4px 6px; flex: none; }
+.org-unit button:hover { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.org-toggle { flex: 1; min-height: 31px; border: 0; padding: 3px 5px; justify-content: start; font-size: 14px; font-weight: 600; }
+.org-toggle svg { flex: none; transform: rotate(180deg); color: var(--soft); }
+.org-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
+.org-toggle span { margin-inline-start: auto; color: var(--soft); font-size: 12px; font-weight: 500; }
+.org-unit > ul { padding: 3px 4px 6px 17px; }
+.org-unit .org-unit > ul { padding: 0 0 5px 6px; }
+.org-unit .org-unit { position: relative; }
+.org-unit .org-unit::before, .org-unit .org-unit::after { content: ""; position: absolute; inset: -3px auto 0 -8px; border-inline-start: 1px solid var(--line); }
+.org-unit .org-unit::after { width: 9px; height: 18px; border-block-end: 1px solid var(--line); border-end-start-radius: 5px; }
+.org-unit .org-unit:last-child::before { display: none; }
+.org-member { padding: 3px 0; overflow-wrap: anywhere; }
+.org-member button { display: flex; justify-content: start; text-align: start; white-space: normal; text-wrap: pretty; border: 0; font-size: 13.5px; padding: 2px 4px; min-height: 24px; gap: 0; }
+.org-member .org-membership, .org-member small { margin-inline-start: 26px; max-width: calc(100% - 26px); font-size: 12px; color: var(--soft); min-height: 20px; padding-block: 0; }
+.org-member .org-membership { gap: 4px; }
+.org-membership svg { flex: none; }
+.org-member .org-membership:hover { color: var(--accent); text-decoration: underline; }
+.org-member small, .org-empty, .org-security { display: block; padding: 3px 6px; }
+.org-map .org-security { color: var(--accent); font-size: 12px; }
+@container (max-width: 480px) {
+  .directory-tabs .tab { padding-inline: 7px; font-size: 14px; }
+  .directory-toolbar input { flex-basis: 100%; }
+  .directory-toolbar .primary { margin-inline-start: auto; }
+  .org-company { flex: 1; }
+  .org-company small { flex-basis: 100%; }
+  .org-map > header { row-gap: 10px; }
+  .org-policy { padding-inline: 7px; }
+  .org-member button { min-height: 30px; font-size: 14px; }
+  .org-member .org-membership { min-height: 23px; font-size: 13px; }
+}
+
+/* Group and OU policy assignments. */
+.scope-members { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:8px; }
+.scope-members > div { display:flex; gap:10px; align-items:center; background:var(--lift); padding:10px; border-radius:8px; overflow-wrap:anywhere; font-size:14px; }
+.scope-members p { font-size:13px; }
+.rules .field select { max-width:100%; width:100%; }
+
 /* Email routing and the shared chat composer. */
 #sheet:has(.mail-panel) { width:min(620px, calc(100vw - 24px)); }
 .mail-panel { display:grid; gap:16px; }
@@ -487,5 +539,14 @@ mark { color: inherit; border-radius: 3px; background: #ffd9d2; box-shadow: inse
 .mail-meta svg { vertical-align:middle; margin-right:4px; }
 #chat .mail-acts { margin:6px 0; gap:5px; }
 #chat .mail-acts button { font-size:13px; padding:3px 8px; min-height:28px; }
+#reply-options:empty, #reply-error:empty { display:none; }
+#reply-options { border-top:1px solid var(--line); padding:10px 12px 0; font-size:13px; overflow-wrap:anywhere; }
+#reply-options p { color:var(--soft); }
+.reply-modes { display:flex; gap:3px; padding:3px; margin-bottom:8px; border-radius:8px; background:var(--lift); }
+.reply-modes button { flex:1; min-height:30px; font-size:13px; padding:3px 6px; border-color:transparent; color:var(--soft); }
+.reply-modes button[aria-pressed=true] { background:var(--solid); color:var(--ink); border-color:var(--line); }
+#reply-error { padding:0 12px 12px; font-size:13px; }
+#answer-form input { min-width:0; flex:1; }
+#chat .mail-meta, #chat ol > li > div { min-width:0; }
 #chat-topic { overflow-wrap:anywhere; }
 #check .read p { white-space:pre-line; overflow-wrap:anywhere; }

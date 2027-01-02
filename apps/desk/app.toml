@@ -300,10 +300,22 @@ mailbox = { type = "string", min = 3, max = 120, optional = true }
 subject = { type = "string", min = 1, max = 160, optional = true }
 thread = { type = "string", min = 5, max = 80, optional = true }
 internet_id = { type = "string", min = 3, max = 180, optional = true }
+in_reply_to = { type = "string", min = 3, max = 180, optional = true }
 channel = { type = "string", min = 2, max = 30 }
 endpoint = { type = "string", min = 1, max = 150 }
 message = { type = "string", min = 1, max = 2400 }
 job = { type = "string", min = 5, max = 80, optional = true }
+[commands."desk.receive_mail"]
+action = "exchange"
+creates = { kind = "link", type = "Exchange", by = "owner", attrs = ["channel", "endpoint"] }
+[commands."desk.receive_mail".body]
+channel = { type = "string", min = 5, max = 5, one_of = ["inbox"] }
+mailbox = { type = "string", min = 3, max = 120 }
+endpoint = { type = "string", min = 1, max = 150 }
+subject = { type = "string", min = 1, max = 160 }
+message = { type = "string", min = 1, max = 2400 }
+internet_id = { type = "string", min = 3, max = 180, optional = true }
+in_reply_to = { type = "string", min = 3, max = 180, optional = true }
 [commands."desk.simulate"]
 action = "receive_exchange"
 object = "exchange"

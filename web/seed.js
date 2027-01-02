@@ -19,6 +19,17 @@ export const PEOPLE = [
   person("sam", "Sam Idowu", "IT", "it", "it", 0),
 ];
 
+// Cross-department groups. The setup command only adds missing slugs once.
+export const GROUPS = [
+  {slug:"launch", name:"Product launch", description:"Coordinate announcements, customer demos and launch dates.",
+    members:["person_victoria","person_imogen","person_theo","person_tomas"],
+    example:{endpoint:"marta@oriel.test",subject:"Launch briefing",message:"Can you confirm the date for our customer demo?",internet_id:"briefing@oriel.test"}},
+  {slug:"response", name:"Incident response", description:"Triage service disruptions and coordinate the recovery.",
+    members:["person_sam","person_ravi","person_grace"]},
+  {slug:"purchasing", name:"Purchasing", description:"Review supplier quotes and coordinate new starter equipment.",
+    members:["person_ada","person_mei","person_nadia"]},
+];
+
 const reads = ["view_app", "view_tickets", "view_ticket", "view_channel", "view_record", "view_project", "view_policy"];
 const code = ["commit_code", "run_code", "view_job", "view_code"];
 const works = [...reads, "post_message", "create_record", "move_record", "draft_app", "use_resource", "make_artifact", "suggest_edit"];

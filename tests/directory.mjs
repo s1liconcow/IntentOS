@@ -14,19 +14,63 @@ export async function directoryScenario({ page, shot, as, intact }) {
 
   await page.click("#me");
   await click(page.locator("#people"), "Open People Directory");
+  await tab("Org map");
+  const map = people.locator(".org-map");
+  const search = people.getByRole("searchbox", { name: "Search people, groups or units" });
+  const commercial = map.locator('[data-unit="ou_commercial"]');
+  const sales = commercial.locator('[data-unit="ou_sales"]');
+  await map.getByText("12 people · 12 OUs · 3 groups").waitFor();
+  assert.equal(await map.locator("[data-person]").count(), 12);
+  await shot("org-map");
+  await click(people, "Collapse all");
+  assert.equal(await map.locator("[data-person]").count(), 0);
+  await click(people, "Expand all");
+  await click(map, "Commercial, 4 people");
+  await sales.waitFor({ state: "hidden" });
+  await search.fill("Product launch");
+  await sales.getByText("Tomas Varga", { exact: true }).waitFor();
+  assert.equal(await map.locator("[data-person]").count(), 4);
+  await click(sales, "Product launch");
+  await people.locator('[data-group="group_launch"]').waitFor();
+  await people.getByRole("searchbox").clear();
+  for (const id of ["launch", "response", "purchasing"]) await people.locator(`[data-group="group_${id}"]`).waitFor();
+  await tab("Users");
   await click(people, "Add user");
   await fill("Full name", "Alex Serrano");
   await fill("Job title", "Platform operator");
   await fill("Username", "alex");
+  assert.equal(await modal.getByLabel("Organizational unit").inputValue(), "ou_eng");
   await click(modal, "Create user");
   await leaveModal();
   await user.getByText("alex@halden.test", { exact: true }).waitFor();
   await user.getByText("Needs a session", { exact: true }).waitFor();
   await click(user, "Edit profile");
   await fill("Job title", "Site reliability engineer");
+  await modal.getByLabel("Organizational unit").selectOption("ou_sales");
   await click(modal, "Save profile");
   await leaveModal();
   await user.getByText("Site reliability engineer", { exact: true }).waitFor();
+  await user.getByText("Commercial › Sales", { exact: true }).waitFor();
+
+  // Search must not narrow the policy to a single person. Marketing also inherits Commercial's policy.
+  await tab("Org map");
+  await search.fill("Alex Serrano");
+  await sales.getByText("Alex Serrano", { exact: true }).waitFor();
+  await click(commercial, "Edit policy for Commercial");
+  await modal.getByText(/5 people in this unit/).waitFor();
+  await modal.getByLabel(/^Block email/).check();
+  await click(modal, "Save OU policy");
+  await leaveModal();
+  await search.clear();
+  await sales.locator('[data-person="person_alex"]').getByText("Email blocked by OU (Commercial)").waitFor();
+  await commercial.locator('[data-person="person_imogen"]').getByText("Email blocked by OU (Commercial)").waitFor();
+  assert.equal(await map.locator('[data-unit="ou_technology"]').getByText(/Email blocked/).count(), 0);
+  await click(commercial, "Edit policy for Commercial");
+  await modal.getByLabel(/^Block email/).uncheck();
+  await click(modal, "Save OU policy");
+  await leaveModal();
+  await sales.getByText("Email blocked by OU (Commercial)").first().waitFor({ state: "hidden" });
+  await click(sales, "Alex Serrano");
 
   await click(user, "Manage sessions");
   await click(people, "Enroll session");
@@ -65,12 +109,16 @@ export async function directoryScenario({ page, shot, as, intact }) {
   await shot("groups");
 
   await tab("Audit log");
+  await people.locator("tr", { hasText: "OU policy changed" }).first().getByText("Commercial", { exact: true }).waitFor();
   await people.getByText("Group member added", { exact: true }).first().waitFor();
   await people.getByText("Alex Serrano · Operations", { exact: true }).waitFor();
   await people.getByText("Session revoked", { exact: true }).first().waitFor();
   await as(page, "Alex Serrano");
   await hasChannel(true);
   await people.getByText(/audit log is available to IT and executive administrators/).waitFor();
+  await tab("Org map");
+  await sales.getByText("Alex Serrano", { exact: true }).waitFor();
+  assert.equal(await map.getByRole("button", { name: /^Edit policy/ }).count(), 0);
 
   // Reload the same tab as Alex. Both the selected identity and its registered signing key persist.
   await page.reload();

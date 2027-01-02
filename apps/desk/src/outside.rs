@@ -74,7 +74,7 @@ pub fn send(cmd: &Command, p: &Json, person: &str) -> Result<Vec<NewEvent>, Reje
     let endpoint = str_of(p, "endpoint")?;
     let message = str_of(p, "message")?.trim();
     let is_mail = matches!(channel, "email" | "inbox");
-    if !is_mail && ["mailbox", "subject", "thread", "internet_id"].iter().any(|k| p.get(k).is_some()) {
+    if !is_mail && ["mailbox", "subject", "thread", "internet_id", "in_reply_to"].iter().any(|k| p.get(k).is_some()) {
         return Err(broken("mail headers only apply to email"));
     }
     if message.is_empty() {

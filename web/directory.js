@@ -1,6 +1,7 @@
 // The People app's directory. Every change goes through the signed Org and Desk commands.
 import { $, draw, el, face, icon, isAgent, money, nameOf, whois } from "./ui.js";
-import { DESK, ORG, P, actAs, channelOf, directoryAdmin, directoryPeople, enrollDevice, hasDevice, hasSession, run, statusOf } from "./platform.js";
+import { DESK, ORG, P, actAs, channelOf, directoryAdmin, directoryPeople, enrollDevice, hasDevice, hasSession, run, statusOf, unitPath } from "./platform.js";
+import { memberships, orgMap, restrictions, restrictionSources, unitLabel } from "./org-map.js";
 import { TEAMS } from "./seed.js";
 import { choose, field } from "./jobs.js";
 import { sheet } from "./parts.js";
@@ -9,7 +10,7 @@ import { showChat } from "./chat.js";
 
 const ROLE = { eng: "Engineering", finance: "Finance", people: "People", marketing: "Marketing", sales: "Sales", it: "IT administrator", exec: "Executive administrator" };
 const STATES = { active: "Active", suspended: "Suspended", ended: "Access ended" };
-const SECTIONS = [["users", "Users"], ["groups", "Groups"], ["sessions", "Sessions"], ["audit", "Audit log"]];
+const SECTIONS = [["users", "Users"], ["map", "Org map"], ["groups", "Groups"], ["sessions", "Sessions"], ["audit", "Audit log"]];
 const privileged = (person) => ["exec", "it"].includes(person.team);
 const shortPlace = (place) => place === "office" ? "Office" : place === "abroad" ? "Travel" : "Data center";
 const when = (at) => new Date(at / 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -56,26 +57,68 @@ function editUser(p, me, place) {
   const team = choose(roles), center = choose(Object.entries(TEAMS));
   team.value = p?.team ?? "eng";
   center.value = p?.cost_center ?? "platform";
+  const leaves = P.units.filter((u) => u.id !== "ou_pending" && !P.units.some((c) => c.parent === u.id));
+  const unit = choose(leaves.map((u) => [u.id, unitLabel(u.id)]), { required: true });
+  unit.value = p?.ou ?? "ou_" + team.value;
+  const hint = muted("");
+  const explain = () => {
+    const rules = restrictionSources(unitPath(unit.value));
+    hint.textContent = rules ? "OU policy · " + rules : "The unit sets policy independently of the department and role.";
+  };
+  let automatic = !p;
+  team.onchange = () => { if (automatic) unit.value = "ou_" + team.value; explain(); };
+  unit.onchange = () => { automatic = false; explain(); };
+  explain();
   const limit = el("input", { type: "number", min: 0, max: 100000000, step: 0.01, required: true, value: String((p?.approval_limit ?? 0) / 100) });
   editor(p ? "Edit " + p.name : "Add user", p ? "Save profile" : "Create user", [
     field("Full name", name), field("Job title", title), p ? muted("Email · " + addressOf(p)) : field("Username", el("span", { className: "directory-address" }, slug, address)),
-    field("Department and role", team), field("Cost center", center), field("Purchase approval limit in USD", limit),
+    field("Department and role", team), field("Organizational unit (OU)", unit), hint,
+    field("Cost center", center), field("Purchase approval limit in USD", limit),
   ], () => send(p ? "update_user" : "create_user", {
     ...(p ? { person: p.id } : { slug: slug.value }), name: name.value.trim(), title: title.value.trim(), team: team.value,
-    cost_center: center.value, approval_limit: Math.round(Number(limit.value) * 100),
+    ou: unit.value, cost_center: center.value, approval_limit: Math.round(Number(limit.value) * 100),
   }, p ? "Update " + p.name + "’s profile" : "Create " + name.value.trim(), place),
   p ? (me.team === "exec" ? "Changing someone’s role to IT or Executive revokes their sessions and their agents’ sessions. Enroll new keys after the change." : null)
     : "Enroll a session after creating the user so they can sign in from this browser.");
 }
 
-function security(p, place) {
+function protectAdminFlags(ids, mail, office) {
+  if (whois(P.person)?.team === "exec") return;
+  const peer = ids.some(id=>id!==P.person && statusOf(id)!=="ended" && privileged(whois(id) ?? {}));
+  const self = ids.includes(P.person);
+  mail.disabled = peer || (self && mail.checked);
+  office.disabled = peer || (self && office.checked);
+  if (peer || self) return muted(peer ? "An executive must change restrictions for other administrators."
+    : "An executive must clear restrictions that apply to your account.");
+}
+
+function security(p, place, members) {
+  const group = p.id.startsWith("group_");
   const mail = el("input", { type: "checkbox", checked: !!p.mail_blocked });
   const office = el("input", { type: "checkbox", checked: !!p.office_only });
   const setting = (input, label, detail) => el("label", { className: "tickbox" }, input, el("span", {}, label, el("small", { className: "soft" }, detail)));
-  editor("Security settings for " + p.name, "Save security settings", [
+  const inherited = !group && restrictionSources(members ? unitPath(p.parent) : [...unitPath(p.ou), ...memberships(p.id)]);
+  const scope = group ? "Applies to all members of this group. Blocking email also blocks this group’s address."
+    : members && (members.length + (members.length === 1 ? " person" : " people") + " in this unit and its subunits. Group and individual restrictions still apply.");
+  const kind = group ? "group" : members ? "unit" : "person";
+  editor((group ? "Group policy for " : members ? "OU policy for " : "Security settings for ") + p.name,
+    group ? "Save group policy" : members ? "Save OU policy" : "Save security settings", [
+    inherited && muted("Inherited restrictions · " + inherited),
+    members && protectAdminFlags(members.map(m=>m.id),mail,office),
     setting(mail, "Block email", "Prevent sending, importing and processing email. Channel members can still read conversations."),
     setting(office, "Require an office session", "Block access from sessions enrolled for travel."),
-  ], () => send("set_user_security", { person: p.id, mail_blocked: mail.checked, office_only: office.checked }, "Change " + p.name + "’s security settings", place));
+  ], () => send(group ? "update_group" : members ? "set_unit_security" : "set_user_security", {
+    [kind]: p.id, mail_blocked: mail.checked, office_only: office.checked,
+  }, "Change " + p.name + "’s security settings", place), scope);
+}
+
+export function policyControl(scope, members, place, compact = false) {
+  const me = whois(P.person);
+  if (!directoryAdmin() || members.some(p => p.id !== P.person && statusOf(p.id) !== "ended" && !canManage(p, me))) return;
+  const label = "Edit policy for " + scope.name;
+  return el("button", { type: "button", className: compact ? "org-policy" : "", title: label, aria: { label },
+    data: { key: "policy-" + scope.id }, onclick: () => security(scope, place, members) },
+    icon("shield", 16), compact ? !scope.parent && "OU policy" : "Edit policy");
 }
 
 function changeProfile(p, name, place) {
@@ -103,11 +146,7 @@ function userCard(p, me, place, openSessions) {
   const state = statusOf(p.id), available = p.id !== P.person && state === "active" && hasDevice(p.id);
   const admin = directoryAdmin(), managed = canManage(p, me), legacy = p.team === "pending";
   const session = hasSession(p.id) || hasSession(p.id, "abroad");
-  const groups = P.groups.filter((group) => group.members.includes(p.id));
-  const restrictions = [
-    p.mail_blocked ? "Email blocked" : p.effective_mail_blocked && "Email blocked by group",
-    p.office_only ? "Office only" : p.effective_office_only && "Office only by group",
-  ].filter(Boolean);
+  const groups = memberships(p.id);
   const canStop = managed && p.id !== "person_victoria";
   return el("article", { className: `badge directory-user ${state === "active" ? "" : "gone"}`, data: { person: p.id } },
     el("div", { className: "directory-profile" }, face(p.id), el("div", {}, el("h4", {}, p.name), el("p", {}, p.title),
@@ -115,10 +154,11 @@ function userCard(p, me, place, openSessions) {
       el("span", { className: "directory-state", data: { state } }, STATES[state] ?? state)),
     el("dl", { className: "directory-facts" },
       el("div", {}, el("dt", {}, "Role"), el("dd", {}, ROLE[p.team] ?? "Awaiting Engineering access")),
+      el("div", {}, el("dt", {}, "Organizational unit"), el("dd", {}, unitLabel(p.ou))),
       el("div", {}, el("dt", {}, "Cost center"), el("dd", {}, TEAMS[p.cost_center] ?? p.cost_center)),
       el("div", {}, el("dt", {}, "Groups"), el("dd", {}, groups.map((g) => g.name).join(", ") || "None")),
       el("div", {}, el("dt", {}, "Purchase approvals"), el("dd", {}, p.approval_limit ? "Approves up to " + money(p.approval_limit) : "None")),
-      el("div", {}, el("dt", {}, "Security"), el("dd", {}, restrictions.join(" · ") || "Standard")),
+      el("div", {}, el("dt", {}, "Security"), el("dd", {}, restrictions(p) || "Standard")),
       admin && el("div", {}, el("dt", {}, "This browser"), el("dd", {}, session ? "Session enrolled" : "Needs a session"))),
     el("div", { className: "acts" },
       managed && state === "active" && !legacy && p.id !== "person_mina" && action("Edit profile", () => editUser(p, me, place), "edit-" + p.id),
@@ -181,6 +221,7 @@ function editGroup(g, place) {
     field("Group name", name),
     g ? muted("Email · " + g.email) : field("Group username", el("span", { className: "directory-address" }, slug, address)),
     field("Description", description),
+    g && protectAdminFlags(g.members,mail,office),
     el("label", { className: "tickbox" }, mail, "Block email for members and this group channel"),
     el("label", { className: "tickbox" }, office, "Require office sessions for members"),
   ], async () => {
@@ -228,7 +269,8 @@ function groupCard(group, place) {
     group.members.length > 0 && el("ul", { className: "directory-members", aria: { label: "Members of " + group.name } },
       ...group.members.map((id) => el("li", {}, face(id, "tiny"), el("span", {}, nameOf(id)),
         statusOf(id) !== "active" && el("small", { className: "soft" }, STATES[statusOf(id)]),
-        directoryAdmin() && action("Remove " + nameOf(id), () => send("remove_group_member", { group: group.id, person: id }, "Remove " + nameOf(id) + " from " + group.name, place), "remove-" + id)))));
+        directoryAdmin() && (!restrictions.length || !privileged(whois(id) ?? {}) || whois(P.person)?.team === "exec") &&
+          action("Remove " + nameOf(id), () => send("remove_group_member", { group: group.id, person: id }, "Remove " + nameOf(id) + " from " + group.name, place), "remove-" + id)))));
 }
 
 function issue(person, me, place) {
@@ -280,12 +322,12 @@ const AUDIT = {
   "org.session_started": "Session issued", "org.session_revoked": "Session revoked", "org.group_created": "Group created",
   "org.group_updated": "Group updated", "org.group_member_added": "Group member added", "org.group_member_removed": "Group member removed",
   "org.access_granted": "Engineering access granted", "org.person_promoted": "Engineering lead promoted", "org.agent_ended": "Agent stopped",
-  "org.policy_published": "Policy published",
+  "org.policy_published": "Policy published", "org.unit_security_changed": "OU policy changed",
 };
 function audit(query) {
   if (!P.directoryAudit) return empty("The audit log is available to IT and executive administrators signed in from the office.");
   const entries = P.directoryAudit.map((e) => {
-    const target = P.groups.find((g) => g.id === e.object)?.name ?? nameOf(e.object);
+    const target = P.groups.find((g) => g.id === e.object)?.name ?? P.units.find((u) => u.id === e.object)?.name ?? nameOf(e.object);
     const subject = e.person && e.person !== e.object ? nameOf(e.person) + " · " + target : target;
     return { ...e, action: AUDIT[e.type] ?? e.type, subject };
   }).filter((e) => matches(query, [e.type, e.action, nameOf(e.actor), e.subject, e.object, e.person]));
@@ -297,25 +339,35 @@ function audit(query) {
 }
 
 export function directory(place) {
-  const state = { viewer: P.viewer, tab: "users", query: "", personPick: "" };
+  const state = { viewer: P.viewer, tab: "users", query: "", personPick: "", collapsed: new Set() };
   const nav = el("div", { className: "tabs directory-tabs", aria: { role: "tablist", label: "Directory" } });
   const tools = el("div", { className: "directory-toolbar" });
   const box = el("div", { className: "directory-list" });
   const root = el("section", { className: "directory" }, nav, tools, box);
-  const chooseTab = (tab) => { Object.assign(state, { tab, query: "", personPick: "" }); update(); };
+  const chooseTab = (tab, query = "") => {
+    if (state.tab === tab) return;
+    Object.assign(state, { tab, query, personPick: "" });
+    state.collapsed.clear();
+    update();
+  };
+  const openRecord = (record) => {
+    chooseTab(record.id.startsWith("group_") ? "groups" : "users", record.email);
+    tools.querySelector("input").focus();
+    root.closest(".body").scrollTop = 0;
+  };
   const openSessions = (person) => { Object.assign(state, { tab: "sessions", personPick: person, query: "" }); update(); };
   const search = (label) => textInput(state.query, 120, {
     type: "search", required: false, placeholder: label, data: { key: "directory-search" }, aria: { label },
-    oninput: (e) => { state.query = e.target.value; update(); },
+    oninput: (e) => { state.query = e.target.value; state.collapsed.clear(); update(); },
   });
 
   function update() {
-    if (state.viewer !== P.viewer) Object.assign(state, { viewer: P.viewer, query: "", personPick: "" });
+    if (state.viewer !== P.viewer) Object.assign(state, { viewer: P.viewer, query: "", personPick: "", collapsed: new Set() });
     const current = P.principals.find((p) => p.id === P.person), me = current ?? whois(P.person) ?? {};
     const users = directoryPeople(), admin = directoryAdmin();
     draw(nav, state.tab, () => SECTIONS.map(([id, label]) => el("button", {
       type: "button", className: "tab", data: { key: "dir-" + id }, aria: { role: "tab", selected: String(state.tab === id) }, onclick: () => chooseTab(id),
-    }, label)));
+    }, id === "map" && icon("nodes", 16), label)));
     if (state.tab === "sessions") {
       draw(tools, [state.tab, P.viewer, admin, users, state.personPick], () => sessionTools(me, state, place));
       draw(box, [state.tab, P.viewer, users, P.directorySessions, state.personPick], () => [
@@ -323,21 +375,27 @@ export function directory(place) {
       ]);
       return;
     }
-    const group = state.tab === "groups", log = state.tab === "audit";
-    draw(tools, [state.tab, P.viewer, admin], () => [
-      (!log || P.directoryAudit) && search(log ? "Search audit log" : group ? "Search groups" : "Search people"),
-      admin && !log && action(group ? "Create group" : "Add user", () => group ? editGroup(null, place) : editUser(null, me, place),
+    const group = state.tab === "groups", log = state.tab === "audit", map = state.tab === "map";
+    const collapsed = state.collapsed.size > 0;
+    draw(tools, [state.tab, P.viewer, admin, collapsed, me.team, !!P.units.length, !!P.directoryAudit], () => [
+      (!log || P.directoryAudit) && search(log ? "Search audit log" : map ? "Search people, groups or units" : group ? "Search groups" : "Search people"),
+      map && action(collapsed ? "Expand all" : "Collapse all", () => {
+        state.collapsed = new Set(collapsed ? [] : P.units.filter((u) => u.parent).map((u) => u.id));
+        update();
+      }, "toggle-branches"),
+      admin && !log && (group || P.units.length > 0) && action(group ? "Create group" : "Add user", () => group ? editGroup(null, place) : editUser(null, me, place),
         group ? "create-group" : "create-user", "primary", "plus"),
     ]);
-    draw(box, [state.tab, P.viewer, state.query, users, P.principals, P.groups, P.who && Object.values(P.who).map((s) => s.session), P.directoryStatus, P.directorySessions, P.directoryAudit], () => {
+    draw(box, [state.tab, P.viewer, state.query, [...state.collapsed], P.principals, P.groups, P.units, P.who && Object.values(P.who).map((s) => s.session), P.directoryStatus, P.directorySessions, P.directoryAudit], () => {
       if (!P.directoryStatus) return empty("Reading the directory…");
       if (P.directoryStatus !== "active") return empty("The directory is unavailable for this session.");
       if (log) return audit(state.query);
+      if (map) return orgMap(users, state, openRecord, (unit, members) => policyControl(unit, members, place, true));
       if (group) {
         const groups = P.groups.filter((g) => matches(state.query, [g.name, g.email, g.description, ...g.members.map(nameOf)]));
         return groups.length ? groups.map((g) => groupCard(g, place)) : empty(state.query ? "No matching groups." : "Groups share a private chat channel and email address. No groups have been created.");
       }
-      const people = users.filter((p) => matches(state.query, [p.name, addressOf(p), p.title, ROLE[p.team]]));
+      const people = users.filter((p) => matches(state.query, [p.name, addressOf(p), p.title, ROLE[p.team], unitLabel(p.ou), ...memberships(p.id).map((g) => g.name)]));
       const agents = P.principals.filter((p) => isAgent(p.id))
         .filter((p) => matches(state.query, [p.name, p.title, nameOf(p.owner)]));
       return [
