@@ -8,3 +8,5 @@
 6. Download the Git bundle and run `git clone app_requests.bundle requests` followed by `git -C requests fsck --strict`. Each tree contains the input and script. Keep this internal repository private.
 
 A script cannot issue host commands or grant permissions. To propose a correction, create a new revision. Existing data, approval edges and required fields must remain compatible.
+
+After publishing the merged app, choose **Deploy from Forge** in Outside world. Deliver and compare the health result with the exact revision. Roll back the simulated endpoint. The published desk app remains available, and attempting to deploy an obsolete revision must fail.

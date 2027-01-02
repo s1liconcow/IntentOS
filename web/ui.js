@@ -22,6 +22,7 @@ export function svg(tag, attrs = {}, ...children) {
 }
 
 const PATHS = {
+  world: "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M2 12h20M12 2c-6 5-6 15 0 20M12 2c6 5 6 15 0 20",
   search: "M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14M15 15l6 6",
   git: "M6 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6M18 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6M6 9v6M18 9v1q0 3-6 3t-6 3",
   handshake: "M3 8l4-2 5 3 5-3 4 2v7l-3 1-5 4-3-2-4-3-3-1zM12 9l-3 3 2 2 3-2 4 4",
@@ -81,6 +82,11 @@ export const shortDay = (s) => onDay(s).toLocaleDateString("en-US", { month: "sh
 export const clock = (micros) => new Date(micros / 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 const known = new Map([...PEOPLE, ...AGENTS].map((p) => [p.id, p]));
+// Keep the original enrollment fixtures immutable for fresh clusters.
+export function syncDirectory(rows) {
+  for (const p of rows) if (p.id.startsWith("person_")) known.set(p.id, p);
+  return rows;
+}
 export const whois = (id) => known.get(id);
 export const nameOf = (id) => known.get(id)?.name ?? (id === "service_setup" ? "Setup" : id === "policy" ? "a rule" : id);
 export const isAgent = (id) => id?.startsWith("agent_");

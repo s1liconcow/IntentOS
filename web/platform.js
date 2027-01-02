@@ -5,19 +5,21 @@ import { MemoryObjects, ObjectStore, SavedObjects, isSlot } from "./store.js";
 import { PageNode } from "./node.js";
 import { checkChain, readSlot } from "./slot.js";
 import { ACCOUNTS, AGENTS, PEOPLE, desk } from "./seed.js";
-import { amount, dollars, isAgent, nameOf } from "./ui.js";
+import { amount, dollars, isAgent, nameOf, syncDirectory } from "./ui.js";
 import { RULES, learn } from "./rules.js";
 import { decompress } from "./vendor/fzstd.mjs";
 
 export const BOOKS = "books/us", ORG = "org", DESK = "desk/us", TICKETS = "legacy/tickets";
 export const CELLS = [ORG, BOOKS, DESK, TICKETS];
 // A database holds the rules and the identities it was set up with, so new ones need a new database.
-const NAME = "intentos-desk-6";
+export const practice = new URLSearchParams(location.search).has("practice");
+const NAME = "intentos-desk-7";
 
 export const P = {
   person: "person_victoria",
   ready: false, boot: { total: 0, got: 0, text: "Starting" }, failed: null,
   nodes: [], store: null, objects: null, client: null, who: null,
+  exchanges: [], transfers: [], bank: null,
   prompts: [], jobs: [], forge: [], board: [],
   apps: [], records: [], cases: [], messages: [], orders: [], ledger: null, principals: [], projects: [], channels: [], artifacts: [], rules: [], tickets: [], disk: null,
   moving: { total: 0, got: 0, failed: null }, volume: { objects: 0, bytes: 0 },
@@ -77,6 +79,7 @@ export function travel(away) {
   changed();
 }
 async function open(name) {
+  if (practice) return new MemoryObjects();
   try { return await SavedObjects.open(name); } catch { return new MemoryObjects(); }
 }
 
@@ -86,7 +89,7 @@ export async function start() {
     throw new Error("This browser can't pause WebAssembly (JSPI), which the kernel needs. Chrome or Edge 137, Firefox 153 and Safari 27 or later can.");
   }
   // Two tabs would run two copies of the same nodes against one store.
-  if (navigator.locks) {
+  if (!practice && navigator.locks) {
     const alone = await new Promise((ok) => navigator.locks.request(NAME, { ifAvailable: true }, (lock) => {
       ok(!!lock);
       return lock && new Promise(() => {});
@@ -95,7 +98,7 @@ export async function start() {
   }
   // Leave older databases intact. Their logs have a different policy and schema.
   [P.objects, keys] = await Promise.all([open(NAME), open(`${NAME}-keys`)]);
-  P.store = new ObjectStore(P.objects, (key) => isSlot(key) && logChanged());
+  P.store = new ObjectStore(P.objects, (key) => !practice && isSlot(key) && logChanged());
   P.nodes = [["node_a", "Node A"], ["node_b", "Node B"]].map(([id, name]) => new PageNode(id, name, P.store, nodeChanged));
   P.client = new Client((cell) => P.nodes.filter((n) => n.state === "running" || n.state === "frozen").sort((a, b) => rank(b, cell) - rank(a, cell)));
   P.who = await sessions(keys);
@@ -149,7 +152,7 @@ function nodeChanged() {
   // The old service desk's cell stays empty until someone opens it.
   if (!P.ready && CELLS.every((c) => (ownerOf(c)?.cell(c).slot ?? 0) >= 2 || c === TICKETS)) {
     P.ready = true;
-    refresh();
+    if (!practice) refresh();
   }
   if (!P.ready && P.nodes.every((n) => n.state === "off" && n.failed)) P.failed = `The nodes stopped: ${P.nodes[0].failed}`;
   if (P.ready) for (const c of CELLS) if (ownerOf(c) && stale[c].size) refresh(c, true);
@@ -169,15 +172,16 @@ export function health() {
 
 const READS = {
   [ORG]: { principals: "org.people", rules: "org.policies" },
-  [BOOKS]: { orders: "books.orders", ledger: "books.ledger" },
-  [DESK]: { prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", cases: "desk.cases", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
+  [BOOKS]: { bank: "books.bank", transfers: "books.transfers", orders: "books.orders", ledger: "books.ledger" },
+  [DESK]: { exchanges: "desk.exchanges", prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", cases: "desk.cases", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
   [TICKETS]: { tickets: "tickets.items", disk: "tickets.disk" },
 };
 /** The lists an event can change, so that a message doesn't cause six queries. */
-const TOUCHES = [[/^desk\.prompt_/, ["prompts"]], [/^desk\.job_/, ["jobs"]], [/^desk\.git_/, ["forge"]], [/^desk\.record_(released|moved|approved|edited)/, ["records", "cases", "board", "projects", "prompts"]], [/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
+const TOUCHES = [[/^desk\.exchange_/, ["exchanges"]], [/^books\.(bank_|transfer_)/, ["transfers","bank","ledger"]], [/^desk\.prompt_/, ["prompts"]], [/^desk\.job_/, ["jobs"]], [/^desk\.git_/, ["forge"]], [/^desk\.record_(released|moved|approved|edited)/, ["records", "cases", "board", "projects", "prompts"]], [/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
   [/^desk\.channel/, ["channels"]], [/^desk\.work/, ["cases", "records"]], [/^desk\.record_(created|moved)/, ["records", "cases"]], [/^desk\.record/, ["records", "cases", "projects"]], [/^org\.policy/, ["rules"]], [/^org\./, ["principals"]], [/^books\./, ["orders", "ledger"]], [/^legacy\./, ["tickets", "disk"]]];
 const stale = Object.fromEntries(CELLS.map((c) => [c, new Set()]));
 const READ = {
+  principals: syncDirectory,
   apps: (a) => a.map(readApp), records: (a) => a.map((x) => ({ ...x, fields: JSON.parse(x.fields) })), channels: (a) => a.map((c) => ({ ...c, members: JSON.parse(c.members) })),
   rules: (a) => { learn(a.rules); P.version = a.version; return a.rules; },
 };
@@ -199,7 +203,7 @@ export function refresh(cell, some = false) {
     if (r.ok) {
       P.seen[cell] = Math.max(P.seen[cell], r.slot);
       P[key] = READ[key]?.(r.answer) ?? r.answer;
-    } else if (r.code === "denied" || r.code === "unauthenticated") P[key] = ["ledger", "disk"].includes(key) ? null : ["principals", "apps", "rules"].includes(key) ? P[key] : [];
+    } else if (r.code === "denied" || r.code === "unauthenticated") P[key] = ["ledger", "disk", "bank"].includes(key) ? null : ["principals", "apps", "rules"].includes(key) ? P[key] : [];
     else { stale[cell].add(key); missed = true; }
   })).finally(() => {
     reading.delete(cell);
@@ -217,8 +221,8 @@ export const kindOf = (record) => appOf(record.app)?.live?.kinds.find((k) => k.i
 export const ended = (id) => P.principals.some((p) => p.id === id && p.state === "ended");
 export function actAs(person) {
   P.person = person;
-  P.prompts = P.jobs = P.forge = P.board = P.records = P.cases = P.orders = P.channels = P.messages = P.projects = P.artifacts = P.tickets = [];
-  P.ledger = null;
+  P.exchanges = P.transfers = P.prompts = P.jobs = P.forge = P.board = P.records = P.cases = P.orders = P.channels = P.messages = P.projects = P.artifacts = P.tickets = [];
+  P.bank = P.ledger = null;
   P.pending.clear();
   P.receipts.clear();
   refresh();
@@ -253,7 +257,7 @@ export async function run(cell, name, body, { what = name, as = P.person, id = `
 }
 /** Asks a node what would happen, without doing it. */
 export const check = (cell, name, body, as = P.person) => P.client.check(session(as), cell, name, body);
-export const cellOf = (object) => (object.startsWith("po_") ? BOOKS : /^(tkt|job|disk)_/.test(object) ? TICKETS : DESK);
+export const cellOf = (object) => (/^(po|pay)_/.test(object) ? BOOKS : /^(tkt|job|disk)_/.test(object) ? TICKETS : DESK);
 /** Reads until a node has caught up with what this page has already seen, or gives up after a few seconds. */
 async function settledRead(cell, go, most = 9) {
   for (let tries = 0; ; tries++) {
@@ -313,7 +317,15 @@ export async function logChanged() {
 }
 const by = (e) => nameOf(e.actor);
 const SAID = {
+  "desk.exchange_sent": (p, e) => `${by(e)} opened a simulated ${p.channel} exchange`,
+  "desk.exchange_updated": (p, e) => `${by(e)} recorded a simulated result · ${p.status}`,
+  "books.transfer_prepared": (p, e) => `${by(e)} prepared ${p.reference}`,
+  "books.transfer_updated": (p, e) => `${by(e)} · ${p.status} · ${p.detail}`,
+  "books.bank_posted": (p) => `Bank posted ${p.reference}`,
+  "books.bank_reversed": (p) => `Bank reversed ${p.reference}`,
   "org.policy_published": () => "Rules published", "org.person_added": (p) => `${p.name} joined`, "org.agent_added": (p) => `${p.name} given an identity`,
+  "org.access_granted": (p,e) => `${by(e)} granted Engineering access to ${nameOf(p.person)}`,
+  "org.person_promoted": (p,e) => `${by(e)} promoted ${nameOf(p.person)} to Engineering lead`,
   "org.session_started": (p) => `${nameOf(p.person)} signed in`, "org.person_ended": (p, e) => `${by(e)} ended ${nameOf(p.person)}'s access`,
   "org.agent_ended": (p, e) => `${by(e)} stopped ${nameOf(p.agent)}`, "books.entity_opened": () => "Books opened",
   "books.po_requested": (p, e) => `${by(e)} requested ${(p.amount / 100).toLocaleString("en-US")} USD from ${p.vendor}`,

@@ -10,7 +10,13 @@ For a built zip, run `python3 -m http.server 8787 --bind 127.0.0.1` in the unzip
 
 To build from source, run `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists what it needs.
 
-The company is initialized with the current Cedar policy and agent scopes. This build uses a new IndexedDB store, `intentos-desk-6`. It leaves v5 and earlier data in place. There is no automatic migration.
+The company is initialized with the current Cedar policy and agent scopes. This build uses a new IndexedDB store, `intentos-desk-7`. It leaves v6 and earlier data in place. There is no automatic migration.
+
+## Run the company rehearsal
+
+Open **Outside world → Journeys**, launch the temporary company and select **Run all 84**. The direct path is [/?practice](http://localhost:8787/?practice) on the local server. It runs the signed workflow checks in the browser with separate in-memory storage and a fresh set of demo signing keys. Download the report to review each result and any expected refusals. It leaves your saved desktop unchanged.
+
+See [the enterprise walkthrough](docs/enterprise.md) for the employee lifecycle, permissions, the bank, supply chain and incident exercises. The desktop uses the same signed commands. You can play individual external parties and reviewers by switching identities. Outside responses, statements, filing decisions and deliveries are fictional. This demo has no live financial or communication credentials.
 
 ## Try the workflows
 
@@ -105,6 +111,8 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 
 | Command | Covers |
 |---|---|
+| `./build.sh native && RECEIPTS=/tmp/receipts.json node tests/cluster.mjs enterprise banking outside departments` | All 84 journeys and negative tests for signed handoffs, policy, privacy, stale bank attempts and department dependencies |
+| `node tests/page.mjs "" practice outside` | Rehearse in two browser kernels, verify the receipt download and test manual sign-off, delivery, payroll and bank reconciliation. Start `node serve.mjs` first |
 | `node tests/upload.mjs` | Offline check of the two Pages manifests and missing asset upload |
 | `cargo test` | Slot format, takeovers with lost requests, SQLite limits on apps, policies, signatures, and each engine on its sample case |
 | `cargo test` in `apps/books` and `apps/desk` | Posting examples, manifest validation, workflow reachability and sandbox limits |

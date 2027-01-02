@@ -1,6 +1,6 @@
 // The rules as a map: who they're about, what each says, and the actions it covers. All of it comes from the
 // policy text the nodes are enforcing, which anyone may read.
-import { draw, el, face, icon, money, nameOf, svg } from "./ui.js";
+import { draw, el, face, icon, money, nameOf, svg, whois } from "./ui.js";
 import { P, events, health } from "./platform.js";
 import { receiptOf } from "./parts.js";
 import { openResources } from "./resources.js";
@@ -8,7 +8,7 @@ import { openWindow, windows } from "./os.js";
 import { AGENTS, PEOPLE } from "./seed.js";
 import { ACTIONS, KINDS } from "./rules.js";
 
-const TEAM = { eng: "Engineering", exec: "Chief executive", finance: "Finance", people: "People team", sales: "Sales", it: "IT" };
+const TEAM = { eng: "Engineering", exec: "Chief executive", finance: "Finance", people: "People team", sales: "Sales", it: "IT", marketing: "Marketing", pending: "Awaiting access" };
 const WHO = { any: "Everyone", Person: "People", Agent: "Agents", Service: "Setup", ...TEAM };
 const whoOf = (r) => [r.principal ?? "any", ...r.teams];
 const state = { tab: "map", kind: null, focus: { type: "action", id: "approve_record" }, rule: "record.approve" };
@@ -28,7 +28,7 @@ function make(w) {
     receiptOf(w);
     const again = () => w.update();
     draw(tabs, [state.tab], () => [["map", "Map"], ["limits", "Limits"]].map(([id, name]) => el("button", { type: "button", className: "tab", data: { key: id }, aria: { role: "tab", selected: String(id === state.tab) }, onclick: () => { state.tab = id; again(); } }, name)));
-    if (state.tab === "limits") return draw(box, ["limits", P.rules.length, P.accepted, P.person, P.away.size, P.hits], () => limits(again));
+    if (state.tab === "limits") return draw(box, ["limits", P.rules.length, P.principals, P.accepted, P.person, P.away.size, P.hits], () => limits(again));
     draw(box, [state, P.rules.length, P.hits, P.ready], () => (P.rules.length ? map(again) : el("p", { className: "empty" }, health())));
     box._wires?.();
   } };
@@ -37,13 +37,14 @@ function make(w) {
     const { kind, focus } = state, pick = (type, id) => () => { state.focus = focus?.type === type && focus.id === id ? null : { type, id }; if (type === "rule") state.rule = id; again(); };
     const hit = (r) => !focus || (focus.type === "rule" ? r.id === focus.id : focus.type === "who" ? whoOf(r).includes(focus.id) : r.actions.includes(focus.id));
     const shown = P.rules.filter((r) => (!kind || r.kind === kind) && hit(r)).sort((a, b) => a.forbids - b.forbids || a.kind.localeCompare(b.kind));
-    const who = Object.keys(WHO).filter((k) => shown.some((r) => whoOf(r).includes(k)));
+    const mentioned = new Set(shown.flatMap(whoOf));
+    const who = [...new Set([...Object.keys(WHO), ...mentioned])].filter((k) => mentioned.has(k));
     const actions = Object.keys(ACTIONS).filter((a) => (focus?.type === "action" ? a === focus.id : shown.some((r) => r.actions.includes(a))));
     const on = (type, id) => String(focus?.type === type && focus.id === id), nodes = {};
     const node = (type, id, ...inside) => (nodes[`${type} ${id}`] = el("button", { type: "button", className: `gnode ${type}`, data: { key: `${type}-${id}` }, aria: { pressed: on(type, id) }, onclick: pick(type, id) }, ...inside));
     const wires = svg("svg", { class: "wires", "aria-hidden": "true" });
     const graph = el("div", { className: "graph" }, wires,
-      el("section", {}, el("h3", {}, "Who"), ...who.map((k) => node("who", k, WHO[k]))),
+      el("section", {}, el("h3", {}, "Who"), ...who.map((k) => node("who", k, WHO[k] ?? k))),
       el("section", {}, el("h3", {}, `${shown.length} ${shown.length === 1 ? "rule" : "rules"}`), ...shown.map((r) => { const n = node("rule", r.id, icon(r.forbids ? "close" : "yes", 14), el("span", {}, r.about), P.hits[r.id] && el("i", { title: "Times it refused something here" }, String(P.hits[r.id]))); n.classList.add(r.forbids ? "forbids" : "permits"); return n; })),
       el("section", {}, el("h3", {}, "Actions"), ...actions.map((a) => node("action", a, ACTIONS[a]))));
     box._wires = () => {
@@ -84,7 +85,7 @@ function fastest() {
 }
 function limits() {
   const fast = fastest(), rulesOf = (kind) => el("ul", { className: "given" }, ...P.rules.filter((r) => r.kind === kind).map((r) => el("li", {}, r.about, " ", el("button", { type: "button", className: "code", onclick: () => openRules(r.id) }, r.id))));
-  const spend = PEOPLE.filter((p) => p.approval_limit).sort((a, b) => b.approval_limit - a.approval_limit), top = Math.log10(spend[0].approval_limit);
+  const spend = PEOPLE.map((p) => whois(p.id)).filter((p) => p.state !== "ended" && p.approval_limit).sort((a, b) => b.approval_limit - a.approval_limit), top = Math.log10(Math.max(1e6, spend[0]?.approval_limit ?? 0));
   return [
     el("h3", {}, "Spending"), el("p", { className: "soft" }, "How much each person may approve in one go, on a scale where each step is ten times the last."),
     el("ul", { className: "meters" }, ...spend.map((p) => el("li", {}, el("span", {}, face(p.id, "tiny"), p.name), el("span", { className: "meter" }, el("i", { style: { width: `${((Math.log10(p.approval_limit) - 5) / (top - 5)) * 100}%` } })), el("span", { className: "num" }, money(p.approval_limit))))),

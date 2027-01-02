@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "desk"
-tables    = ["app", "record", "project", "price", "meter", "work", "step", "channel", "message", "artifact", "block", "job", "revision", "review", "listing", "prompt"]
+tables    = ["app", "record", "project", "price", "meter", "work", "step", "channel", "message", "artifact", "block", "job", "revision", "review", "listing", "prompt", "exchange"]
 linger_ms = 20
 
 [objects.app]
@@ -48,6 +48,7 @@ version = { type = "integer", min = 1, max = 1_000_000 }   # publish what you lo
 action  = "create_record"
 creates = { kind = "rec", type = "Record", by = "owner", attrs = ["app", "kind", "cost_center", "amount"] }
 [commands."desk.create".body]
+intake = { type = "string", min = 6, max = 80, optional = true }
 app         = { type = "string", min = 5, max = 40 }
 kind        = { type = "string", min = 1, max = 40 }
 cost_center = { type = "string", min = 1, max = 40 }
@@ -287,3 +288,31 @@ answer = { type = "string", min = 1, max = 400 }
 [queries."desk.prompts"]
 rows = true
 offers = ["desk.respond"]
+
+[objects.link]
+label = "internal"
+view = "view_exchange"
+[commands."desk.exchange"]
+action = "exchange"
+creates = { kind = "link", type = "Exchange", by = "owner", attrs = ["channel", "endpoint"] }
+[commands."desk.exchange".body]
+channel = { type = "string", min = 2, max = 30 }
+endpoint = { type = "string", min = 1, max = 150 }
+message = { type = "string", min = 1, max = 2400 }
+job = { type = "string", min = 5, max = 80, optional = true }
+[commands."desk.simulate"]
+action = "receive_exchange"
+object = "exchange"
+[commands."desk.simulate".body]
+exchange = { type = "string", min = 6, max = 80 }
+outcome = { type = "string", min = 2, max = 30 }
+reply = { type = "string", min = 1, max = 1000, optional = true }
+[queries."desk.exchanges"]
+rows = true
+offers = ["desk.simulate","desk.authorize"]
+
+[commands."desk.authorize"]
+action = "authorize_exchange"
+object = "exchange"
+[commands."desk.authorize".body]
+exchange = { type = "string", min = 6, max = 80 }

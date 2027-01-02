@@ -15,9 +15,16 @@ use stack_cell::{Cell, Command, LogStore};
 use stack_identity::{Directory, Org};
 use stack_runtime::{App, Manifest};
 use stack_wrap::Wrapped;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
+
+struct HrEvidence {
+    action: String,
+    employee: String,
+    subject: Option<String>,
+}
 
 pub struct Node {
     pub name: String,
@@ -25,6 +32,9 @@ pub struct Node {
     pub store: Arc<dyn LogStore>,
     pub lease: Arc<lease::Lease>,
     directory: RwLock<Option<Arc<Directory>>>,
+    // Minimal handoff from the local Desk replica. Never copy review text,
+    // candidate contact details or compensation into the directory.
+    hr: RwLock<HashMap<String, HrEvidence>>,
     /// The last moment at which this node's copy of `org` was known to be complete.
     confirmed: Mutex<Option<Instant>>,
 }
@@ -87,6 +97,7 @@ fn main() -> Result<()> {
         store: store.clone(),
         lease: Default::default(),
         directory: Default::default(),
+        hr: Default::default(),
         confirmed: Default::default(),
     });
 
@@ -164,9 +175,35 @@ fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
 
 /// A cell that runs an app. `first` are the commands that fill it, once each.
 fn start_app(node: &Arc<Node>, id: &'static str, app: App, first: Vec<Command>) -> actor::Handle {
-    let n = node.clone();
+    let (n, reader) = (node.clone(), node.clone());
     let hooks = Hooks {
-        changed: Box::new(|_: &Cell<App>| Ok(())),
+        changed: Box::new(move |cell: &Cell<App>| {
+            if id == "desk/us" {
+                // Only an employee with an approved hire or a shared,
+                // signed review for an active employee supplies evidence.
+                let mut q = cell.db.prepare_cached(
+                    "SELECT e.record_id, 'org.grant', e.title, NULL
+                     FROM record e JOIN record c ON c.record_id=json_extract(e.fields,'$.candidate')
+                     JOIN record j ON j.record_id=json_extract(c.fields,'$.role')
+                     WHERE j.app_id='app_hr' AND j.kind='role' AND j.approved_by IS NOT NULL
+                       AND json_extract(j.fields,'$.team')='Engineering' AND e.app_id='app_hr' AND e.kind='employee' AND e.stage IN ('Preboarding','First week','Active')
+                       AND c.app_id='app_hr' AND c.kind='candidate' AND c.stage='Hired'
+                       AND c.approved_by IS NOT NULL AND e.title=c.title
+                     UNION ALL
+                     SELECT r.record_id, 'org.promote', e.title, json_extract(r.fields,'$.subject')
+                     FROM record r JOIN record e ON e.title=json_extract(r.fields,'$.employee')
+                     WHERE r.app_id='app_hr' AND r.kind='performance' AND r.stage='Shared'
+                       AND r.approved_by IS NOT NULL AND e.app_id='app_hr' AND e.kind='employee' AND e.stage='Active'
+                       AND json_extract(e.fields,'$.manager')=json_extract(r.fields,'$.manager')
+                       AND json_type(r.fields,'$.subject')='text'"
+                )?;
+                let refs = q.query_map([], |r| Ok((r.get(0)?, HrEvidence {
+                    action: r.get(1)?, employee: r.get(2)?, subject: r.get(3)?,
+                })))?;
+                *reader.hr.write().unwrap() = refs.collect::<rusqlite::Result<_>>()?;
+            }
+            Ok(())
+        }),
         current: Box::new(|_| {}),
         chores: Box::new(move |cell| {
             if n.directory().is_none() {

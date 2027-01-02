@@ -1,11 +1,12 @@
 import { $, draw, el, face, icon, nameOf, whois } from "./ui.js";
-import { P, actAs, changed, ended, health, onChange, start, travel } from "./platform.js";
+import { practice, P, actAs, changed, ended, health, onChange, start, travel } from "./platform.js";
 import { PEOPLE } from "./seed.js";
 import { THEMES, paint } from "./office.js";
 import { closeWindow, focusWindow, here, minimize, openWindow, room, showView, tidy, whenEntering, whenWindowsChange, windows } from "./os.js";
 import { SPACES, openBuilding, spaceNow, spaceOf, visit, waitingAt } from "./spaces.js";
 import { openEngine, openOrders, openShop, openWelcome } from "./windows.js";
 import { openForge } from "./forge.js";
+import { openWorld } from "./world.js";
 import { wake } from "./jobs.js";
 import { openResources } from "./resources.js";
 import { openRules } from "./graph.js";
@@ -37,7 +38,7 @@ function top() {
   draw($("health"), [h, P.ready], () => [el("span", { className: `dot ${!P.ready ? "wait" : h === "All systems normal" ? "good" : "bad"}` }), el("span", {}, h)]);
   const away = P.away.has(P.person);
   draw($("me"), [P.person, away], () => [face(P.person, "small"), el("span", {}, el("small", {}, away ? "Travelling, acting as" : "Acting as"), nameOf(P.person))]);
-  draw($("people"), [P.person, away, P.principals.map((p) => p.state)], () => [el("div", { className: "where" }, el("p", { className: "soft" }, `Where ${nameOf(P.person).split(" ")[0]} is`), el("div", { className: "pick", aria: { role: "group", label: "Where they are" } }, ...[[false, "In the office"], [true, "Travelling abroad"]].map(([v, name]) => el("button", { type: "button", data: { key: `away-${v}` }, aria: { pressed: String(v === away) }, onclick: () => travel(v) }, name)))), ...PEOPLE.map((p) => el("button", { type: "button", data: { key: p.id }, className: ended(p.id) ? "gone" : "", aria: { pressed: String(p.id === P.person) }, onclick: () => { actAs(p.id); $("people").hidePopover(); } }, face(p.id, "small"), el("span", {}, p.name, el("small", {}, ended(p.id) ? "Access ended" : p.title))))]);
+  draw($("people"), [P.person, away, P.principals.map((p) => [p.state, p.title])], () => [el("div", { className: "where" }, el("p", { className: "soft" }, `Where ${nameOf(P.person).split(" ")[0]} is`), el("div", { className: "pick", aria: { role: "group", label: "Where they are" } }, ...[[false, "In the office"], [true, "Travelling abroad"]].map(([v, name]) => el("button", { type: "button", data: { key: `away-${v}` }, aria: { pressed: String(v === away) }, onclick: () => travel(v) }, name)))), ...PEOPLE.map((p) => el("button", { type: "button", data: { key: p.id }, className: ended(p.id) ? "gone" : "", aria: { pressed: String(p.id === P.person) }, onclick: () => { actAs(p.id); $("people").hidePopover(); } }, face(p.id, "small"), el("span", {}, p.name, el("small", {}, ended(p.id) ? "Access ended" : whois(p.id).title))))]);
 }
 const tick = () => { $("clock").textContent = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
 setInterval(tick, 10_000);
@@ -71,6 +72,7 @@ function dock() {
     room.at === "platform" && ["tickets", "Service desk", "ticket", "#a8a294", openTickets],
     null,
     ["shop", "App store", "store", "#c98ad0", openShop, P.apps.filter((a) => a.live_version !== a.draft_version).length], ["artifacts", "Artifacts", "doc", "#86b36b", () => openArtifact(), P.artifacts.reduce((n, a) => n + a.blocks.filter((b) => b.suggestion != null).length, 0)],
+    ["world", "Outside world", "world", "#51aa9c", () => openWorld(), P.exchanges.filter((r) => r.status === "Received" || (r.status === "Review" && r.owner !== P.person)).length],
     ["forge", "Forge", "git", "#86c2a6", () => openForge(), P.forge.filter((c) => c.output && !c.blocked && !c.merged_by && P.forge.find((r) => r.app === c.app && r.branch === c.branch) === c).length],
     ["pulse", "Resources", "chart", "#7fb2c9", openResources], ["rules", "Policy", "rules", "#7f9fe0", () => openRules()],
     ["engine", "Engine room", "engine", "#9aa7b5", openEngine],
@@ -92,7 +94,7 @@ whenWindowsChange(() => queueMicrotask(dock));
 
 // ---------- putting it together
 
-onChange(() => {
+if (!practice) onChange(() => {
   top();
   drawChat();
   lift();
@@ -110,12 +112,17 @@ wireChat();
 whenDrafted(() => { if (!touring() && !windows.has(`${APP}:draft`) && innerWidth >= 1100) { const front = here().find((w) => w.node.classList.contains("front")); openApp(APP, true); if (front) focusWindow(front.id); } });
 
 try { delete sessionStorage.retried; } catch { /* no storage */ }
-dress(theme);
-if (firstVisit()) startTour();
-else openWelcome();
+if (practice) {
+  const { showPractice } = await import("./practice.js");
+  showPractice();
+} else {
+  dress(theme);
+  if (firstVisit()) startTour();
+  else openWelcome();
+  setInterval(wake, 2500);
+}
 changed();
-setInterval(wake, 2500);
-start().then(tell).catch((e) => { P.failed = e.message; changed(); });
+start().then(() => { if (!practice) return tell(); }).catch((e) => { P.failed = e.message; changed(); });
 
 // For tests/page.mjs.
 window.desk = { P, story, tour, chat, windows, openWindow, whois, visit, spaceOf };

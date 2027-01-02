@@ -25,6 +25,8 @@ pub struct Person {
     pub cost_center: String,
     pub approval_limit: i64,
     pub team: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 /// An AI agent. `scope` stands in for section 5.6's delegation: the actions it may take for `owner`.
@@ -110,6 +112,28 @@ impl Logic for Org {
                 }
                 Ok(vec![event("org.session_started", text(&cmd.body, "session")?, cmd.body.clone())])
             }
+            "org.grant" | "org.promote" => {
+                let person = text(&cmd.body, "person")?;
+                let attrs: String = db.query_row("SELECT attrs FROM principal WHERE principal_id=? AND kind='person' AND state='active'",
+                    [person], |r| r.get(0)).map_err(sql)?;
+                let mut person_data: Value = serde_json::from_str(&attrs).map_err(|_| Rejection::new("invalid", "invalid person"))?;
+                let kind = match cmd.name.as_str() {
+                    "org.grant" if person_data["team"] == "pending" => {
+                        person_data["team"] = json!("eng");
+                        person_data["title"] = json!("Platform engineer");
+                        person_data["profile"] = json!("engineer");
+                        "org.access_granted"
+                    }
+                    "org.promote" if person_data["profile"] == "engineer" => {
+                        person_data["title"] = json!("Engineering lead");
+                        person_data["profile"] = json!("lead");
+                        person_data["approval_limit"] = json!(500_000);
+                        "org.person_promoted"
+                    }
+                    _ => return Err(Rejection::new("rejected","this profile change is not available")),
+                };
+                Ok(vec![event(kind, person, json!({"person":person,"attrs":person_data,"evidence":cmd.body["evidence"]}))])
+            }
             "org.end_person" => {
                 let person = text(&cmd.body, "person")?;
                 let active: bool = db
@@ -174,6 +198,8 @@ impl Logic for Org {
                 "INSERT INTO principal VALUES (?, 'agent', ?, ?, 'active', ?)",
                 params![s("id"), s("name"), s("owner"), e.payload],
             ),
+            "org.access_granted" | "org.person_promoted" => db.execute(
+                "UPDATE principal SET attrs=? WHERE principal_id=?", params![p["attrs"].to_string(),s("person")]),
             "org.agent_ended" => db
                 .execute("UPDATE principal SET state = 'ended' WHERE principal_id = ?", [s("agent")])
                 .and_then(|_| db.execute("UPDATE session SET ended_at = ? WHERE person_id = ? AND ended_at IS NULL", params![e.recorded_at, s("agent")])),

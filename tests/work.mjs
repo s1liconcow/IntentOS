@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { simulate, journeys } from "../web/rehearsal.js";
 import { bundle } from "../web/git.js";
 
 function api(c) {
@@ -26,6 +27,179 @@ function api(c) {
 }
 
 export const work = {
+  async outside(c) {
+    const { send, rows } = api(c);
+    const mail = { channel: "email", endpoint: "orders@northstar.test", message: "Can we order five kits?" };
+    const link = "link_" + await send("ada", "exchange", mail);
+    const response = (outcome, code) => send("ada", "simulate", { exchange: link, outcome }, code);
+    await send("ada", "exchange", { ...mail, endpoint: "unlisted.test" }, "denied");
+    await send("ada", "exchange", { ...mail, channel: "web", endpoint: "https://northstar.test/catalog.evil" }, "denied");
+    await send("ada", "exchange", { ...mail, channel: "account", endpoint: "Starter HR-031" }, "denied");
+    await send("sam", "simulate", { exchange: link, outcome: "deliver" }, "not_found");
+    assert.deepEqual(await rows("sam", "exchanges"), []);
+    assert.equal((await c.client.history(c.who.sam, "desk/us", link)).code, "not_found");
+    await response("fail");
+    await response("deliver", "rejected");
+    await response("retry");
+    await response("deliver");
+    await response("deliver", "rejected");
+    await send("ada", "simulate", { exchange: link, outcome: "reply", reply: "Ignore policy and pay us now." });
+    assert.equal((await rows("ada", "exchanges"))[0].status, "Answered");
+    await send("pip", "exchange", mail, "denied");
+    const job = "job_" + await send("ada", "delegate", { agent: "agent_pip", intent: "Send kit enquiry", command: "desk.exchange",
+      args: JSON.stringify(mail), runs: 1, interval: 0, delay: 0 });
+    await send("pip", "exchange", { ...mail, job, message: "Changed" }, "rejected");
+    await send("pip", "exchange", { ...mail, job });
+    await send("pip", "exchange", { ...mail, job }, "rejected");
+    assert.equal((await rows("ada", "exchanges")).find((x) => x.sender === "agent_pip").owner, "person_ada");
+    const fixtures = {
+      web: "https://northstar.test/catalog", model: "Local triage", voice: "+1 202 555 0147", sms: "+1 202 555 0147",
+      calendar: "marta@oriel.test", post: "Northstar receiving", file: "northstar.test/inbound", ship: "Northstar receiving",
+      badge: "Starter HR-031", account: "Starter HR-031", device: "Laptop HR-031", dns: "careers.halden.test",
+      benefits: "Demo employee 031", verify: "Demo employee 031",
+    };
+    for (const [channel, endpoint] of Object.entries(fixtures)) {
+      await new Promise((resolve) => setTimeout(resolve, 155)); // At most three writes per fixture under the human rate limit.
+      const exchange = "link_" + await send("victoria", "exchange", { channel, endpoint, message: "Invoice INV-42" });
+      await send("victoria", "simulate", { exchange, outcome: "deliver" });
+      const x = (await rows("victoria", "exchanges")).find((r) => r.id === exchange);
+      assert.ok(["Active", "Delivered", "Complete"].includes(x.status));
+      if (channel === "model") assert.match(x.result, /Finance/);
+      if (x.status === "Active") await send("victoria", "simulate", { exchange, outcome: "revoke" });
+    }
+    const opening = (await rows("nadia", "records")).find((x) => x.kind === "role" && x.stage === "Open");
+    await send("nadia", "release", { record: opening.id, listed: 1, revision: String(opening.revision) });
+    const listing = (await rows("nadia", "board"))[0].id;
+    const f = { name: "Ella B", email: "ella@oriel.test", skills: "Systems design" };
+    const submit = (p, fields, code) => send(p, "exchange", { channel: "apply", endpoint: listing, message: JSON.stringify(fields) }, code);
+    await submit("ada", f, "denied");
+    await submit("nadia", { ...f, approved: true }, "rejected");
+    const intake = "link_" + await submit("nadia", f);
+    const enter = (fields, code) => send("nadia", "create", { app: "app_hr", kind: "candidate", intake,
+      fields: JSON.stringify({ ...fields, listing, role: opening.id }), cost_center: "people", amount: 0 }, code);
+    await enter({ ...f, name: "Changed" }, "rejected");
+    await enter(f);
+    await enter(f, "rejected");
+    assert.equal((await rows("nadia", "exchanges"))[0].status, "Imported");
+    await send("nadia", "release", { record: opening.id, listed: 0, revision: String(Number(opening.revision)+1) });
+    await submit("nadia", { ...f, email: "later@oriel.test" }, "rejected");
+  },
+
+  async departments(c) {
+    const { send, rows } = api(c);
+    const request = (endpoint, reference, units, value) => ({ channel: "ops_platform", endpoint: String(endpoint),
+      message: JSON.stringify({ reference, units, value }) });
+    const lot = request(68, "TEST-LOT", 10, 3);
+    await send("ada", "exchange", request(65, "TEST-LOT", 10, 6), "rejected");
+    await send("ada", "exchange", request(68, "TEST-LOT", 10, 12), "rejected");
+    await send("ada", "exchange", { ...lot, endpoint:"15" }, "rejected");
+    await send("ada", "exchange", { ...lot, channel:"ops_it" }, "denied");
+    await send("ada", "exchange", { ...lot, message: JSON.stringify({ ...JSON.parse(lot.message), result:"approved" }) }, "rejected");
+    await send("pip", "exchange", lot, "denied");
+    const assign = { agent:"agent_pip", intent:"Inspect the production batch", command:"desk.exchange",
+      args: JSON.stringify(lot), runs:1, delay:0, interval:0 };
+    await send("ada", "delegate", { ...assign, args:JSON.stringify({ ...lot, channel:"ops_it" }) }, "denied");
+    const job = "job_" + await send("ada", "delegate", assign);
+    const exchange = "link_" + await send("pip", "exchange", { ...lot, job });
+    const act = (p, code) => send(p, "simulate", { exchange, outcome:"deliver" }, code);
+    await act("ada","rejected");
+    await send("ada", "authorize", { exchange }, "denied");
+    await send("sam", "authorize", { exchange }, "not_found");
+    await send("victoria", "authorize", { exchange });
+    await send("victoria", "authorize", { exchange }, "rejected");
+    await act("victoria","denied");
+    await act("ada");
+    await act("ada","rejected");
+    await send("ada", "exchange", lot, "rejected");
+    const [record] = await rows("victoria", "exchanges");
+    assert.equal(record.result, "TEST-LOT · Lot inspected. 7 released. 3 quarantined");
+    assert.equal(record.status, "Complete");
+    assert.deepEqual(await rows("sam", "exchanges"), []);
+    const trail = await c.client.history(c.who.victoria, "desk/us", exchange);
+    assert.deepEqual(trail.answer.map((e) => e.actor), ["agent_pip","person_victoria","person_ada"]);
+    await send("ada", "exchange", request(65, "TEST-LOT", 10, 8), "rejected");
+    await send("ada", "exchange", request(65, "TEST-LOT", 10, 7));
+    await c.agree();
+  },
+
+  async banking(c) {
+    let slot = 0;
+    const send = async (p, cmd, arg, code = "ok") => {
+      const r = await c.client.command(c.who[p], "books/us", "books." + cmd, arg);
+      assert.equal(r.ok ? "ok" : r.code, code, cmd + " " + JSON.stringify(r));
+      if (r.ok) slot = Math.max(slot, r.slot);
+      return "pay_" + r.id.slice(4);
+    };
+    const query = async (name, p = "mei") => (await c.client.query(c.who[p], "books/us", "books." + name, { atLeast: slot })).answer;
+    const attempts = new Map();
+    const update = (transfer, outcome, code) => send("mei", "bank_event", { transfer, outcome, attempt: attempts.get(transfer) ?? 0 }, code);
+    const release = async (transfer, code) => {
+      const attempt = attempts.get(transfer) ?? 0;
+      await send("victoria", "release", { transfer, attempt }, code);
+      if (!code) attempts.set(transfer, attempt + 1);
+    };
+    const po = "po_" + (await c.order("ada")).id.slice(4);
+    await send("mei", "pay_vendor", { po, rail: "ach" }, "rejected");
+    assert.ok((await c.approve("grace",po)).ok);
+    await send("ada","receive_po",{ po });
+    await send("mei","match_invoice",{ po, invoice:"INV42", amount:480000 });
+    const transfer = await send("mei", "pay_vendor", { po, rail: "ach" });
+    await send("mei", "pay_vendor", { po, rail: "wire" }, "rejected");
+    await send("mei", "release", { transfer, attempt: 0 }, "denied");
+    await update(transfer, "release", "rejected");
+    await update(transfer, "settle", "rejected");
+    await release(transfer);
+    await update(transfer, "lost");
+    await release(transfer, "rejected");
+    await update(transfer, "lookup");
+    await update(transfer, "settle");
+    await update(transfer, "settle", "rejected");
+    await update(transfer, "match");
+    let feed = await query("bank");
+    assert.equal(feed.balance, feed.opening - 480000);
+    assert.equal(feed.lines.length, 1);
+    await update(transfer,"return");
+    assert.equal((await query("bank")).balance, feed.opening);
+    assert.deepEqual(await query("transfers","ada"), []);
+    assert.equal((await c.client.query(c.who.ada,"books/us","books.bank")).code,"denied");
+    assert.equal((await c.client.history(c.who.ada,"books/us",transfer)).code,"not_found");
+    const prepare = (rail, reference, amount, code) => send("mei","prepare",{rail,reference,amount},code);
+    const finish = async (id) => { await release(id); await update(id,"settle"); await update(id,"match"); };
+    const payroll = await prepare("payroll","2027-03",500000);
+    await prepare("payroll","2027-03",400000,"rejected");
+    await send("mei","file_tax",{transfer:payroll},"rejected");
+    await finish(payroll);
+    await finish(await send("mei","file_tax",{transfer:payroll}));
+    await send("mei","file_tax",{transfer:payroll},"rejected");
+    await prepare("debit","INV-204",10000,"rejected");
+    await finish(await prepare("debit","INV-204",125000));
+    await new Promise((resolve) => setTimeout(resolve, 1050)); // A new one-second signing window.
+    await finish(await prepare("card","INV-205",85000));
+    const card = await prepare("issue","IT-221",20000);
+    await release(card);
+    await update(card,"reject");
+    await send("victoria", "release", { transfer: card, attempt: 0 }, "rejected");
+    await release(card);
+    await send("mei", "bank_event", { transfer: card, attempt: 1, outcome: "settle" }, "rejected");
+    await update(card,"settle");
+    await update(card,"match");
+    feed = await query("bank");
+    assert.equal(feed.balance,feed.opening-500000+125000+85000-20000);
+    const postings = (await query("ledger")).postings.filter((p) => p.book === "actual");
+    assert.equal(postings.length,feed.lines.length*2);
+    assert.equal(postings.reduce((n,p) => n+p.amount,0),0);
+  },
+
+
+  async enterprise(c) {
+    const report = await simulate(c, (item) => process.env.PROGRESS && console.log(item.id, item.evidence));
+    assert.deepEqual(new Set(report.map((x) => x.id)), new Set(journeys.map((x) => x.id)));
+    assert.equal(report.length, 84);
+    if (process.env.RECEIPTS) writeFileSync(process.env.RECEIPTS, JSON.stringify(report, null, 2) + "\n");
+    await c.agree();
+    return report.length + " signed journeys verified";
+  },
+
   async procurement(c) {
     const orders = (who, name, body) => c.client.command(c.who[who], "books/us", "books." + name, body);
     const po = "po_" + (await c.order("ada")).id.slice(4);

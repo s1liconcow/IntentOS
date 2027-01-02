@@ -15,6 +15,7 @@ export const PEOPLE = [
   person("lena", "Lena Brandt", "Account executive", "sales", "sales", 0),
   person("imogen", "Imogen Ashby", "Head of Marketing", "marketing", "marketing", 75_000),
   person("theo", "Theo Marsh", "Campaign manager", "marketing", "marketing", 0),
+  person("mina", "Mina Farahani", "Awaiting IT access", "pending", "platform", 0),
   person("sam", "Sam Idowu", "IT", "it", "it", 0),
 ];
 
@@ -39,13 +40,15 @@ export const SPECIALISTS = {
   sales: agent("broker18", "broker-18", "Prices deals", 6, tries, "lena"),
 };
 // Everyone has an assistant of their own. It acts for that person, and nobody else can read what they say to each other.
-const helps = [...reads, ...code, "create_record", "post_message", "file_ticket", "auto_approve", "work_record", "use_resource", "make_artifact", "suggest_edit"];
-export const HELPERS = [["wren", "victoria"], ["pip", "ada"], ["fern", "grace"], ["otto", "ravi"], ["juno", "mei"], ["iris", "nadia"], ["rook", "tomas"], ["dot", "lena"], ["bee", "imogen"], ["sol", "theo"], ["hex", "sam"]]
+const helps = [...reads, ...code, "exchange", "create_record", "post_message", "file_ticket", "auto_approve", "work_record", "use_resource", "make_artifact", "suggest_edit"];
+export const HELPERS = [["wren", "victoria"], ["pip", "ada"], ["fern", "grace"], ["otto", "ravi"], ["juno", "mei"], ["iris", "nadia"], ["rook", "tomas"], ["dot", "lena"], ["bee", "imogen"], ["sol", "theo"], ["hex", "sam"], ["kai", "mina"]]
   .map(([id, owner]) => ({ id: `agent_${id}`, name: id[0].toUpperCase() + id.slice(1), title: owner === "victoria" ? "Chief of staff" : "Assistant", owner: `person_${owner}`, scope: helps, per_second: 6, assists: true }));
 export const AGENTS = [...FLEET, ...Object.values(SPECIALISTS), ...HELPERS];
 export const helperOf = (who) => HELPERS.find((h) => h.owner === who)?.id;
 
 export const ACCOUNTS = [
+  { id: "1000", name: "Cash movements", book: "actual", kind: "asset" },
+  { id: "1990", name: "Settlement clearing", book: "actual", kind: "asset" },
   { id: "9100", name: "Open commitments", book: "commitment", kind: "memo" },
   { id: "9900", name: "Reserve for commitments", book: "commitment", kind: "memo" },
 ];

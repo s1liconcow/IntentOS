@@ -6,6 +6,7 @@ import { askColleague } from "./chat.js";
 import { openRules } from "./graph.js";
 import { helperOf } from "./seed.js";
 import { publicFields } from "./public.js";
+import procedures from "./procedures.json" with { type: "json" };
 import { KINDS } from "./rules.js";
 
 
@@ -27,10 +28,27 @@ function facts(r, ask) {
     const frequency = { 60: "every minute", 3600: "hourly", 86400: "daily", 604800: "weekly" }[b.interval] ?? `every ${b.interval} seconds`;
     const start = b.delay ? `in ${b.delay / 60} min` : "now";
     const runs = b.runs === 1 ? "once" : `${frequency} for ${b.runs} runs`;
-    const action = { "desk.post": "post the message", "desk.create": "add a record", "desk.make_artifact": "create an artifact",
+    const action = { "desk.exchange": "send the simulated request", "desk.post": "post the message", "desk.create": "add a record", "desk.make_artifact": "create an artifact",
       "desk.build": "run the build", "desk.commit": "commit the code" }[b.command];
     const build = b.project ? ` The agent will then build that commit using one compute second from ${b.project}.` : "";
     return `${nameOf(b.agent)} will ${action} ${runs}, starting ${start}.${build} Each action will be checked again when due.`;
+  }
+  if (r.action === "grant_access" || r.action === "promote_person") {
+    const terms = r.action === "grant_access" ? "Platform engineer · $5,000 gross per month · no purchase approvals" :
+      "Engineering lead · $6,000 gross per month · purchase approval limit $5,000";
+    return [ask.what, terms, "HR reference " + ask.body.evidence].join(" · ");
+  }
+  if (r.action === "authorize_exchange" || (r.action === "exchange" && a.channel.startsWith("ops_"))) {
+    const x = r.action === "exchange" ? ask.body : P.exchanges.find((x) => x.id === ask.body.exchange);
+    const spec = procedures[x?.endpoint];
+    if (!spec) return "Unknown operation";
+    const data = JSON.parse(x.message);
+    return [spec.label, data.reference, spec.left+" · "+data.units, spec.right+" · "+data.value, x.result].filter(Boolean).join(" · ");
+  }
+  if (r.action === "exchange") return `Simulation only · ${a.channel} · ${a.endpoint}\n${ask.body.message}`;
+  if (r.action === "release_transfer" || r.action === "file_tax") {
+    const t = P.transfers.find((x) => x.id === ask.body.transfer);
+    return t ? `Simulation only · ${t.reference} · ${t.rail} · ${t.beneficiary}. ${money(t.amount)}${t.withheld ? " net plus " + money(t.withheld) + " withheld" : ""}. Prepared by ${nameOf(t.owner)}. Your limit is ${money(me.approval_limit)}.` : "The original instruction is no longer available.";
   }
   if (r.action === "merge_code") return `Fast-forward main to ${ask.body.oid.slice(0, 12)} and create an app draft. Publishing requires a separate decision.`;
   if (r.action === "release_record") return ask.body.listed ? "These fields will be available for public export. Anyone with a copy can keep it." : "Future exports will omit this entry. Copies already shared cannot be recalled.";
@@ -92,10 +110,10 @@ export function review({ label, cell, name, body, what, place, about }) {
     if (!got.ok) return box.replaceChildren(head("The rules couldn't be checked."), el("p", { className: "error" }, `${got.message[0].toUpperCase()}${got.message.slice(1)}.`));
     const r = got.answer, order = (c) => (c.forbids && c.met ? 0 : c.met ? 1 : c.forbids ? 2 : 3), checks = [...r.checks].sort((a, b) => order(a) - order(b)), stops = checks.filter((c) => c.forbids && c.met);
     const could = r.could.filter((p) => !ended(p));
-    box.replaceChildren(
+    box.replaceChildren(...[
       head(`Checked against ${checks.length} rules by ${got.node.name} in ${Math.round(performance.now() - t)} ms. Nothing has changed yet.`),
       el("div", { className: `verdict ${r.allow ? "good" : "bad"}` }, icon(r.allow ? "yes" : "lock", 20), el("b", {}, r.allow ? "You can do this" : stops.length ? "A rule stops you doing this" : "No rule lets you do this")),
-      el("div", { className: "read" }, helper && !ended(helper) ? face(helper, "small") : face(as, "small"), el("p", {}, facts(r, { body }))),
+      el("div", { className: "read" }, helper && !ended(helper) ? face(helper, "small") : face(as, "small"), el("p", {}, facts(r, { body, what }))),
       name === "desk.approve" && el("details", { open: true }, el("summary", {}, "Record under review"),
         el("pre", {}, JSON.stringify(P.records.find((x) => x.id === body.record)?.fields, null, 2))),
       name === "desk.delegate" && assignmentDetails(body),
@@ -108,7 +126,8 @@ export function review({ label, cell, name, body, what, place, about }) {
           could.length ? el("div", { className: "acts" }, ...could.map((p) => el("button", { type: "button", data: { key: `ask-${p}` }, onclick: async () => { box.close(); await askColleague(p, about ? "Could you decide this one?" : `Could you do this one? ${what}.`, about); } }, face(p, "tiny"), `Ask ${nameOf(p).split(" ")[0]}`))) : el("p", {}, "Nobody else, as the rules stand."))),
       el("p", { className: "outcome error", aria: { role: "alert" } }),
       el("footer", {}, el("button", { type: "button", onclick: () => box.close() }, "Not now"),
-        el("button", { type: "button", className: r.allow ? "primary" : "locked", data: { key: "decide" }, onclick: go }, r.allow ? label : "Try it anyway")));
+        el("button", { type: "button", className: r.allow ? "primary" : "locked", data: { key: "decide" }, onclick: go }, r.allow ? label : "Try it anyway")),
+    ].filter(Boolean));
     box.querySelector('[data-key="decide"]').focus({ preventScroll: true });
   });
   return new Promise((ok) => { box.done = ok; box.addEventListener("close", () => ok(null), { once: true }); });

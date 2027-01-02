@@ -337,3 +337,98 @@ when { resource.reviewer == principal || resource.owner == principal };
 @id("people.respond") @kind("permission") @about("Only the named reviewer can submit their response")
 permit (principal is Person, action == Action::"answer_prompt", resource is Prompt)
 when { resource.reviewer == principal };
+
+// Outside world. A demo operator can request a simulated outcome, never set the ledger directly.
+@id("bank.feed") @kind("permission") @about("Only Finance and the chief executive see the bank statement")
+permit (principal is Person, action == Action::"view_bank", resource is Cell)
+when { principal in Team::"finance" || principal in Team::"exec" };
+
+@id("bank.operations") @kind("permission") @about("Finance and the chief executive prepare instructions, inspect the bank feed and reconcile")
+permit (principal is Person, action in [Action::"view_transfer", Action::"prepare_transfer", Action::"bank_event", Action::"file_tax"], resource is Transfer)
+when { principal in Team::"finance" || principal in Team::"exec" };
+
+@id("bank.vendor") @kind("spend") @about("Finance or the chief executive can prepare another person's matched invoice for payment")
+permit (principal is Person, action == Action::"pay_vendor", resource is PurchaseOrder)
+when { (principal in Team::"finance" || principal in Team::"exec") && resource.requested_by != principal };
+
+@id("bank.release") @kind("spend") @about("An independent financial signer must have enough authority for the whole instruction")
+permit (principal is Person, action == Action::"release_transfer", resource is Transfer)
+when { (principal in Team::"finance" || principal in Team::"exec") && resource.amount <= principal.approval_limit };
+
+@id("bank.second") @kind("spend") @about("The preparer and purchase requester cannot release this instruction")
+forbid (principal is Person, action == Action::"release_transfer", resource is Transfer)
+when { resource.owner == principal || (resource has requester && resource.requester == principal) };
+
+@id("outside.office") @kind("place") @about("Sending outside, acting on replies and moving money require a trusted location")
+forbid (principal is Person, action in [Action::"pay_vendor", Action::"prepare_transfer", Action::"release_transfer", Action::"file_tax", Action::"bank_event", Action::"exchange", Action::"receive_exchange"], resource)
+when { context.place == "abroad" };
+
+@id("outside.owner") @kind("permission") @about("Keep simulated correspondence and its history with the person who signed")
+permit (principal is Person, action in [Action::"view_exchange", Action::"receive_exchange"], resource is Exchange)
+when { resource.owner == principal };
+
+@id("outside.send") @kind("permission") @about("Staff can contact known demo destinations and use approved external services")
+permit (principal is Person, action == Action::"exchange", resource is Exchange)
+when { resource.owner == principal && (
+  ["email","inbox","sms","voice","post","calendar","web","model","file","ship"].contains(resource.channel)
+  || (["apply","verify","benefits"].contains(resource.channel) && principal in Team::"people")
+  || (["device","badge","account"].contains(resource.channel) && principal in Team::"it")
+  || (["deploy","dns"].contains(resource.channel) && (principal in Team::"eng" || principal in Team::"it"))
+  || (principal in Team::"exec" && !(resource.channel like "ops_*"))) };
+
+@id("outside.worker") @kind("agent") @about("An assistant may execute signed correspondence or research only for its sponsor")
+permit (principal is Agent, action == Action::"exchange", resource is Exchange)
+when { context.has_job && resource.owner == principal.owner &&
+  ["email","sms","calendar","web","model","file","ship","post","voice"].contains(resource.channel) };
+
+@id("outside.destinations") @kind("permission") @about("Mail and HTTPS stay on the approved demo directory and hosts")
+forbid (principal, action == Action::"exchange", resource is Exchange)
+when { (["email","inbox","calendar"].contains(resource.channel) &&
+    !["orders@northstar.test","hiring@isola.test","marta@oriel.test"].contains(resource.endpoint))
+    || (resource.channel == "web" &&
+    !["https://northstar.test/catalog","https://isola.test/status"].contains(resource.endpoint)) };
+
+@id("outside.intake") @kind("permission") @about("Only People receives job applications into the hiring inbox")
+forbid (principal, action == Action::"exchange", resource is Exchange)
+when { resource.channel == "apply" }
+unless { principal is Person && principal in Team::"people" };
+
+@id("starter.pending") @kind("permission") @about("An enrolled starter cannot use the desk before IT grants access")
+forbid (principal is Person, action, resource)
+when { principal in Team::"pending" };
+
+@id("starter.review") @kind("permission") @about("IT and executive signers can review access changes")
+permit (principal is Person, action == Action::"view_profile", resource is Person)
+when { principal in Team::"it" || principal in Team::"exec" };
+
+@id("starter.grant") @kind("permission") @about("IT can assign the starter Engineering profile")
+permit (principal is Person, action == Action::"grant_access", resource is Person)
+when { principal in Team::"it" && resource != principal && context.place == "office" };
+
+@id("starter.promotion") @kind("permission") @about("Only the chief executive can sign a promotion to the lead profile")
+permit (principal is Person, action == Action::"promote_person", resource is Person)
+when { principal in Team::"exec" && resource != principal && context.place == "office" };
+
+@id("staff.pay") @kind("spend") @about("Staff pay must match the current active profile at preparation and again at release")
+forbid (principal, action in [Action::"prepare_transfer",Action::"release_transfer"], resource is Transfer)
+when { resource.rail == "staff" }
+unless { resource has profile && ((resource.profile == "engineer" && resource.amount == 500000)
+    || (resource.profile == "lead" && resource.amount == 600000)) };
+
+@id("outside.department") @kind("permission") @about("Prepare an operating request only for your own department")
+permit (principal is Person, action == Action::"exchange", resource is Exchange)
+when { resource.owner == principal && (
+    (resource.channel == "ops_platform" && principal in Team::"eng") ||
+    (resource.channel == "ops_people" && principal in Team::"people") ||
+    (resource.channel == "ops_it" && principal in Team::"it") ||
+    (resource.channel == "ops_sales" && principal in Team::"sales") ||
+    (resource.channel == "ops_marketing" && principal in Team::"marketing") ||
+    (resource.channel == "ops_finance" && principal in Team::"finance")) };
+
+@id("outside.review") @kind("permission") @about("The chief executive can inspect operating requests and sign another team's intent in the office")
+permit (principal is Person, action in [Action::"view_exchange",Action::"authorize_exchange"], resource is Exchange)
+when { resource.channel like "ops_*" && principal in Team::"exec" && principal != resource.owner && context.place == "office" };
+
+@id("outside.agent_request") @kind("agent") @about("An assistant can prepare a signed operating request within its sponsor's team")
+permit (principal is Agent, action == Action::"exchange", resource is Exchange)
+when { context.has_job && resource.owner == principal.owner && resource.channel like "ops_*" };

@@ -4,6 +4,7 @@
 //! files or network, and it makes no permission decisions of its own.
 
 mod rules;
+mod bank;
 
 wit_bindgen::generate!({ path: "../../wit", world: "app" });
 
@@ -49,6 +50,7 @@ fn order(id: &str) -> Result<Json, Rejection> {
 
 impl Guest for Books {
     fn describe(object: String) -> Result<String, Rejection> {
+        if object.starts_with("pay_") { return bank::describe(&object); }
         let po = order(&object)?;
         Ok(json!({
             "type": "PurchaseOrder",
@@ -68,6 +70,7 @@ impl Guest for Books {
             Ok(vec![NewEvent { kind: kind.into(), object: object.into(), effective_at: None, payload: payload.to_string() }])
         };
         match cmd.name.as_str() {
+            "books.pay_vendor" | "books.prepare" | "books.release" | "books.bank_event" | "books.file_tax" => bank::decide(&cmd, &body),
             "books.open_entity" => event("books.entity_opened", "entity_us", body),
             "books.request_po" => {
                 if rows("SELECT count(*) FROM account", &[], &["n"])?[0]["n"] == 0 {
@@ -125,6 +128,7 @@ impl Guest for Books {
         let p: Json = serde_json::from_str(&ev.payload).map_err(|e| e.to_string())?;
         let s = |k: &str| text(p[k].as_str().unwrap_or_default());
         match ev.kind.as_str() {
+            "books.transfer_prepared" | "books.transfer_updated" | "books.bank_posted" | "books.bank_reversed" => return bank::apply(&ev,&p),
             "books.entity_opened" => {
                 for a in p["accounts"].as_array().into_iter().flatten() {
                     let v = ["id", "name", "book", "kind"].map(|k| text(a[k].as_str().unwrap_or_default()));
@@ -164,6 +168,8 @@ impl Guest for Books {
 
     fn answer(name: String, _args: String) -> Result<String, Rejection> {
         let out = match name.as_str() {
+            "books.bank" => bank::feed()?,
+            "books.transfers" => bank::list()?,
             "books.orders" => {
                 let mut names = ORDER.to_vec();
                 names.push("changed_at");

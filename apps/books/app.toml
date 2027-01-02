@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "books"                   # one cell per legal entity: books/{entity}
-tables    = ["purchase_order", "account", "period", "journal", "posting", "trial_balance"]
+tables    = ["purchase_order", "account", "period", "journal", "posting", "trial_balance", "transfer", "statement"]
 linger_ms = 20
 
 [objects.po]
@@ -68,3 +68,50 @@ object = "po"
 po = { type = "string", min = 1, max = 80 }
 invoice = { type = "string", min = 1, max = 80 }
 amount  = { type = "integer", min = 1, max = 100_000_000_000 }
+
+[objects.pay]
+label = "internal"
+view = "view_transfer"
+
+[commands."books.pay_vendor"]
+action = "pay_vendor"
+object = "po"
+[commands."books.pay_vendor".body]
+po = { type = "string", min = 4, max = 80 }
+rail = { type = "string", min = 1, max = 20 }
+
+[commands."books.prepare"]
+action = "prepare_transfer"
+creates = { kind = "pay", type = "Transfer", by = "owner", attrs = ["rail","amount"] }
+[commands."books.prepare".body]
+rail = { type = "string", min = 1, max = 20 }
+reference = { type = "string", min = 1, max = 50 }
+amount = { type = "integer", min = 100, max = 100000000 }
+
+[commands."books.file_tax"]
+action = "file_tax"
+object = "transfer"
+[commands."books.file_tax".body]
+transfer = { type = "string", min = 5, max = 80 }
+
+[commands."books.release"]
+action = "release_transfer"
+object = "transfer"
+[commands."books.release".body]
+attempt = { type = "integer", min = 0, max = 1000000 }
+transfer = { type = "string", min = 5, max = 80 }
+
+[commands."books.bank_event"]
+action = "bank_event"
+object = "transfer"
+[commands."books.bank_event".body]
+attempt = { type = "integer", min = 0, max = 1000000 }
+transfer = { type = "string", min = 5, max = 80 }
+outcome = { type = "string", min = 1, max = 20 }
+
+[queries."books.transfers"]
+rows = true
+offers = ["books.release","books.bank_event","books.file_tax"]
+
+[queries."books.bank"]
+action = "view_bank"

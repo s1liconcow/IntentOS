@@ -19,6 +19,8 @@ Work as Nadia Haddad. Victoria is the independent approver. Use the author icon 
 4. After reflection, move to Manager review. Collect feedback, a rating and a development plan, then submit for calibration. Victoria signs off before the conversation is recorded. A directory subject can acknowledge the shared outcome in Reviews.
 5. Begin offboarding. Record handover and asset return, coordinate account closure with IT and obtain independent confirmation of departure. Ending a plan does not end an identity session.
 
+For [the payroll and permissions exercise](../../enterprise.md), hire Mina Farahani. On the employee record choose **Show directory reference** and share only the ID with Sam. Use **Ship equipment** and send the kit instructions to the simulated carrier. Verify the receipt in **Activity**. After a review is shared, give its reference to Victoria to authorize the lead profile. Pay review models the compensation pool. The signed directory change controls which salary Finance may release for Mina.
+
 ## Privacy check
 
 Sam can administer access without reading candidates or reviews. An assigned reviewer gets only the relevant brief. An edited record invalidates an earlier approval request. Approved offer terms stay locked.

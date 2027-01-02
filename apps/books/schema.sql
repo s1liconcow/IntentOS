@@ -88,3 +88,33 @@ SELECT p.book, j.period_id, p.account_id, sum(p.home_amount) AS net
   FROM posting p JOIN journal j USING (journal_id)
  WHERE j.sealed = 1
  GROUP BY p.book, j.period_id, p.account_id;
+
+-- A single immutable instruction per source, even when the bank loses its reply.
+CREATE TABLE transfer (
+  transfer_id TEXT PRIMARY KEY REFERENCES object (object_id),
+  source TEXT NOT NULL UNIQUE,
+  owner TEXT NOT NULL,
+  rail TEXT NOT NULL,
+  reference TEXT NOT NULL,
+  beneficiary TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(amount > 0),
+  withheld INTEGER NOT NULL,
+  requester TEXT,
+  status TEXT NOT NULL,
+  released_by TEXT,
+  detail TEXT NOT NULL,
+  attempt INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- Simulated bank statement, separate from the bookkeeper's chart of accounts.
+-- A settlement and a subsequent reversal have different external references.
+CREATE TABLE statement (
+  reference TEXT PRIMARY KEY,
+  transfer_id TEXT NOT NULL REFERENCES transfer (transfer_id),
+  attempt INTEGER NOT NULL CHECK (attempt > 0),
+  reversal INTEGER NOT NULL CHECK (reversal IN (0, 1)),
+  posted_on TEXT NOT NULL,
+  delta INTEGER NOT NULL CHECK (delta <> 0),
+  source_event TEXT UNIQUE NOT NULL,
+  UNIQUE (transfer_id, attempt, reversal)
+) STRICT, WITHOUT ROWID;

@@ -4,6 +4,7 @@ import { cents, clock, draw, el, face, icon, money, nameOf, whois } from "./ui.j
 import { BOOKS, CELLS, DESK, ORG, P, TICKETS, canPower, changed, eraseAll, events, health, power, run, say } from "./platform.js";
 import { commandButton, inspect, receiptOf, sheet } from "./parts.js";
 import { openApp } from "./thin.js";
+import { openWorld } from "./world.js";
 import { openTickets } from "./legacy.js";
 import { closeWindow, openWindow } from "./os.js";
 import { COMPANY } from "./seed.js";
@@ -37,6 +38,7 @@ function orderActions(o) {
     el("button", { className: "primary" }, invoice ? "Match and release commitment" : "Confirm decline"), error)]);
   }
   return el("div", { className: "acts" },
+    o.status === "Matched" && P.bank && btn("Pay vendor", () => openWorld("bank", { po: o.id })),
     o.status === "Requested" && [action("Approve", "books.approve_po"),
       o.may["books.approve_po"].allow && btn("Decline", () => collect(false)),
       o.may["books.withdraw_po"].allow && action("Withdraw", "books.withdraw_po")],
@@ -66,6 +68,7 @@ export function openOrders(fill) {
       { aria: { label: "Order status" }, onchange: () => w.update() });
     const filters = el("div", { className: "search" }, search, status);
     w.fill = (v) => { for (const [k, x] of Object.entries(v)) get(k).value = k === "amount" ? (x / 100).toFixed(2) : k === "purpose" ? `Starter kit for ${x}` : x; get("vendor").focus(); };
+    w.tools.append(btn("Bank feed", () => openWorld("bank"), "wbtn text"));
     w.tools.append(el("button", { type: "button", className: "wbtn text", onclick: insideOrders }, "Look inside"));
     return { body: el("div", { className: "body thin" }, form, filters, list, book), update() {
       receiptOf(w);
@@ -88,7 +91,7 @@ export function openOrders(fill) {
           orderActions(o)))),
       ]);
       draw(book, [P.ledger, P.person], () => P.ledger?.postings.length > 0 && [
-        el("h3", {}, "Commitment book"),
+        el("h3", {}, "Ledger · commitments and cash"),
         el("div", { className: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Account"), el("th", { className: "num" }, "Amount"))),
           el("tbody", {}, ...P.ledger.postings.map((p) => el("tr", {}, el("td", {}, `${p.account} ${p.name}`), el("td", { className: "num" }, money(p.amount))))))),
       ]);
@@ -155,8 +158,11 @@ export const openEngine = () => openWindow("engine", { title: "Engine room", gly
     w.body.querySelector("#fault-loseReply").checked = !!P.store?.faults.loseReply;
     const slots = [...P.slots.values()];
     chain.textContent = !slots.length ? "Empty" : P.problems.length ? `The log is broken: ${P.problems[0]}` : `This page checked all ${slots.length} log slots itself, straight from storage, and the chain is intact.`;
-    const visible = new Set([P.prompts, P.records, P.jobs, P.tickets, P.messages, P.artifacts, P.orders, P.projects, P.forge, P.apps, P.channels].flat().map((r) => r.id));
-    const all = events().filter((e) => e.actor !== "service_setup" && (e.cell === ORG || visible.has(e.object)));
+    const visible = new Set([P.prompts, P.records, P.jobs, P.tickets, P.exchanges, P.transfers, P.messages, P.artifacts, P.orders, P.projects, P.forge, P.apps, P.channels].flat().map((r) => r.id));
+    const profiles = ["exec","it"].includes(whois(P.person).team);
+    const all = events().filter((e) => e.actor !== "service_setup" && (e.cell === ORG
+      ? profiles || !["org.access_granted","org.person_promoted"].includes(e.type)
+      : visible.has(e.object)));
     more.hidden = all.length <= shown;
     draw(log, [P.person, all.map((e) => e.id), shown], () => all.slice(0, shown).map((e) => el("li", {}, el("details", {}, el("summary", {}, face(e.actor, "tiny"), el("span", {}, say(e), el("small", {}, `${clock(e.at * 1000)}, ${e.cell} slot ${e.slot}${e.for ? `, for ${nameOf(e.for)}` : ""}`))), el("pre", {}, JSON.stringify({ ...e, at: undefined }, null, 1))))));
   } };

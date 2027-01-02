@@ -7,6 +7,10 @@ learn([]);
 
 export const KINDS = { permission: "Permission", spend: "Spending", rate: "Rate", place: "Place", agent: "Agents" };
 export const ACTIONS = {
+  view_profile: "Review access history", grant_access: "Grant workplace access", promote_person: "Promote a colleague",
+  view_exchange: "Read an exchange", exchange: "Open an exchange", receive_exchange: "Record a response", authorize_exchange: "Sign an operation",
+  view_transfer: "Inspect a payment", view_bank: "Read the statement", pay_vendor: "Pay a vendor", prepare_transfer: "Prepare a payment",
+  release_transfer: "Release a payment", file_tax: "File withholding", bank_event: "Record a bank response",
   view_prompt: "Read an invitation", answer_prompt: "Respond to a review",
   delegate: "Sign an assignment", cancel_job: "Cancel work", view_job: "See a schedule", edit_record: "Edit a record",
   release_record: "Release public fields", view_board: "Export public board", view_code: "See code", commit_code: "Commit to a branch",

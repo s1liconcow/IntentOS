@@ -175,3 +175,14 @@ CREATE TABLE step (                          -- each thing that was tried, and w
   findings   INTEGER NOT NULL,
   PRIMARY KEY (record_id, n)
 ) STRICT, WITHOUT ROWID;
+
+CREATE TABLE exchange (
+  exchange_id TEXT PRIMARY KEY REFERENCES object (object_id),
+  owner TEXT NOT NULL,
+  sent_by TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  endpoint TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL,
+  result TEXT NOT NULL
+) STRICT, WITHOUT ROWID;

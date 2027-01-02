@@ -82,10 +82,10 @@ fn target<L: Logic>(
     let spec = manifest.commands.get(&cmd.name).ok_or_else(|| Rejection::new("invalid", "no such command"))?;
     s.recent = recent(db, who);
     s.has_job = cmd.body["job"].is_string();
-    if let Some(c) = &spec.creates {
+    let mut res = if let Some(c) = &spec.creates {
         let mut attrs: serde_json::Map<String, Value> = c.attrs.iter().map(|a| (a.clone(), cmd.body[a].clone())).collect();
         attrs.insert(c.by.clone(), json!({ "__entity": stack_policy::principal(org.acts_for(who).unwrap_or(who)) }));
-        Ok(json!({ "type": c.r#type, "id": format!("{}_new", c.kind), "attrs": attrs }))
+        json!({ "type": c.r#type, "id": format!("{}_new", c.kind), "attrs": attrs })
     } else if let Some(field) = &spec.object {
         let found = describe(logic, db, guard, cmd.body[field].as_str().unwrap_or_default())?;
         if let Some(m) = &spec.measure {
@@ -93,10 +93,40 @@ fn target<L: Logic>(
             let price = found["attrs"][&m.prices][cmd.body[&m.unit].as_str().unwrap_or_default()].as_i64();
             s.cost = price.zip(cmd.body[&m.amount].as_i64()).and_then(|(p, n)| p.checked_mul(n)).unwrap_or(i64::MAX);
         }
-        Ok(found)
+        found
     } else {
-        Ok(json!({ "type": "Cell", "id": cell }))
+        json!({ "type": "Cell", "id": cell })
+    };
+    profile(org, &mut res);
+    Ok(res)
+}
+
+fn profile(org: &Directory, res: &mut Value) {
+    // The demo has one directory-backed payroll slot. Never trust a caller's
+    // claim about the employee's current grade, including at release time.
+    if res["type"] == "Transfer" && res["attrs"]["rail"] == "staff" {
+        let grade = org.people.iter().find(|(p, active)| *active && p.id == "person_mina")
+            .and_then(|(p, _)| p.profile.as_deref()).unwrap_or("inactive");
+        res["attrs"]["profile"] = json!(grade);
     }
+}
+
+// Only check a reference after Cedar allows the action. A missing or not
+// yet replicated record fails closed and reveals no private HR fields.
+fn handoff(node: &Node, org: &Directory, cmd: &Command) -> Result<(), Rejection> {
+    if matches!(cmd.name.as_str(), "org.grant" | "org.promote") {
+        let refs = node.hr.read().unwrap();
+        let reference = cmd.body["evidence"].as_str().unwrap_or_default();
+        let valid = refs.get(reference).is_some_and(|e| {
+            e.action == cmd.name && org.people.iter().any(|(p, active)| {
+                *active && p.id == cmd.body["person"] && p.name == e.employee && e.subject.as_ref().is_none_or(|id| *id == p.id)
+            })
+        });
+        if !valid {
+            return Err(Rejection::new("rejected", "use the matching employee or shared review record ID from People"));
+        }
+    }
+    Ok(())
 }
 
 /// POL-4: someone who can't view an object is told it doesn't exist.
@@ -168,6 +198,7 @@ pub fn command<L: Logic>(
     let action = &manifest.commands[&cmd.name].action;
     let answer = ask(&org, &who, action, &resource, &s)?;
     if answer.allow {
+        handoff(node, &org, cmd)?;
         if action == "delegate" {
             preflight(&org, manifest, cell, &who, cmd, db, guard, logic, &s)?;
         }
@@ -201,6 +232,9 @@ pub fn check<L: Logic>(
     let spec = &manifest.commands[&cmd.name];
     let broken = |e: anyhow::Error| Rejection::new("rejected", format!("policy couldn't decide: {e}"));
     let answer = ask(&org, &who, &spec.action, &resource, &s)?;
+    if answer.allow {
+        handoff(node, &org, cmd)?;
+    }
     if answer.allow && spec.action == "delegate" {
         preflight(&org, manifest, cell, &who, cmd, db, guard, logic, &s)?;
     }
@@ -357,10 +391,11 @@ pub fn query<L: Logic>(
         let label: String = labels.query_row([&id], |r| r.get(0)).map_err(broken)?;
         let Some(kind) = manifest.objects.get(stack_cell::kind_of(&id)) else { continue };
         // An app can describe its rows as it lists them, which saves a call for each.
-        let resource = match row.as_object_mut().and_then(|r| r.remove("resource")) {
+        let mut resource = match row.as_object_mut().and_then(|r| r.remove("resource")) {
             Some(r) => r,
             None => describe(logic, db, guard, &id)?,
         };
+        profile(&org, &mut resource);
         let key = resource.to_string();
         if !stack_policy::readable(&label, s.policy_age) || !judge(&kind.view, &key, &resource, &s)?.allow {
             continue;

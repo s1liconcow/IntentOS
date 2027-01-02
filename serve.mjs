@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 
 const here = import.meta.dirname, root = existsSync(join(here, "dist/web")) ? join(here, "dist/web") : here;
-const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
+const types = { ".json": "application/json", ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
 const port = Number(process.argv[2] ?? 8787);
 createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname));

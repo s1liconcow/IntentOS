@@ -32,7 +32,7 @@ pub fn sign(cmd: &Command, mut p: Json) -> Result<Vec<NewEvent>, Rejection> {
     let repeat = p["runs"] != 1;
     if !args.is_object()
         || args.get("job").is_some()
-        || !matches!(str_of(&p, "command")?, "desk.post" | "desk.make_artifact" | "desk.create" | "desk.commit" | "desk.build")
+        || !matches!(str_of(&p, "command")?, "desk.exchange" | "desk.post" | "desk.make_artifact" | "desk.create" | "desk.commit" | "desk.build")
         || (repeat && p["interval"].as_i64().unwrap_or(0) < 60)
         || (p["command"] == "desk.commit" && (repeat || !p["project"].is_string()))
     {
@@ -64,8 +64,8 @@ pub fn claim(cmd: &Command, args: &mut Json) -> Result<Option<NewEvent>, Rejecti
         return Ok(None);
     }
     let Some(id) = args.as_object_mut().and_then(|a| a.remove("job")) else {
-        if cmd.on_behalf_of.is_some() && matches!(cmd.name.as_str(), "desk.commit" | "desk.build") {
-            return Err(broken("code execution requires a signed assignment"));
+        if cmd.on_behalf_of.is_some() && matches!(cmd.name.as_str(), "desk.commit" | "desk.build" | "desk.exchange") {
+            return Err(broken("this operation requires a signed assignment"));
         }
         return Ok(None);
     };

@@ -10,6 +10,8 @@ import { spaceOf } from "./spaces.js";
 import { openOrders } from "./windows.js";
 import { btn, choose, delegate, field as label, schedule, workersFor } from "./jobs.js";
 import { application, boardHTML, download } from "./public.js";
+import { review } from "./checks.js";
+import { openWorld } from "./world.js";
 import { openForge } from "./forge.js";
 import { commandButton, inspect, receiptOf, sheet } from "./parts.js";
 import { bench, benchKey, choose as chooseCase } from "./benches.js";
@@ -245,12 +247,25 @@ const LOOKS = {
   /** People and agents come from the directory that signs everyone in, so ending access here ends it everywhere. */
   directory(_rows, _kind, _m, id) {
     const me = whois(P.person), it = me.team === "it", stopper = it || me.team === "exec";
+    const changeProfile = (p, action) => {
+      const evidence = el("input", { required: true, minLength: 4, maxLength: 160 });
+      const grant = action === "grant";
+      const what = (grant ? "Grant Engineering access to " : "Promote ") + p.name;
+      sheet(what, [el("form", { className:"world-editor", onsubmit: (e) => {
+        e.preventDefault();
+        document.getElementById("sheet").close();
+        review({ label: grant ? "Grant access" : "Sign promotion", place:id, what, cell:ORG, name:"org."+action, body:{person:p.id,evidence:evidence.value} });
+      }}, el("p",{},grant ? "Standard engineering profile with no spending authority. Demo pay is $5,000 per month." : "Engineering lead with a $5,000 approval limit and $6,000 monthly pay. Enter the review reference without private feedback."),
+        label(grant ? "Employee record ID from Onboarding" : "Shared review ID from Performance",evidence),el("button",{className:"primary"},"Review change"))]);
+    };
     const person = (p) => el("article", { className: `badge ${ended(p.id) ? "gone" : ""}` }, face(p.id), el("div", {}, el("h4", {}, p.name), el("p", {}, p.title), el("p", { className: "soft" }, ended(p.id) ? "Access ended" : isAgent(p.id) ? `Acts for ${nameOf(p.owner)}` : p.approval_limit ? `Approves up to ${money(p.approval_limit)}` : "No approval limit")),
+      it && !ended(p.id) && p.team === "pending" && btn("Grant Engineering access", () => changeProfile(p, "grant")),
+      me.team === "exec" && !ended(p.id) && p.profile === "engineer" && btn("Promote to lead", () => changeProfile(p, "promote")),
       !ended(p.id) && p.id !== P.person && (isAgent(p.id) ? stopper || p.owner === P.person : it) && el("button", { type: "button", className: "quiet", data: { key: `end-${p.id}` }, onclick: () => endAccess(p.id, id) }, isAgent(p.id) ? "Stop" : "End access"),
       !ended(p.id) && !isAgent(p.id) && p.id !== P.person && el("button", { type: "button", className: "quiet", data: { key: `be-${p.id}` }, onclick: () => actAs(p.id) }, "Act as"));
     return [
-      el("p", { className: "soft" }, it ? "You're in IT, so you can end someone's access. It stops working in every app within about a second." : "Sam Idowu in IT can end someone's access. Everyone else can only look."),
-      el("h3", {}, "People"), el("div", { className: "badges" }, ...PEOPLE.map(person)),
+      el("p", { className: "soft" }, it ? "You're in IT, so you can end someone's access. It stops working in every app within about a second." : "Sam Idowu can grant or end access. Victoria Hale can sign a promotion using a shared performance review."),
+      el("h3", {}, "People"), el("div", { className: "badges" }, ...PEOPLE.map((p) => person(P.principals.find((row)=>row.id===p.id) ?? p))),
       el("h3", {}, "Agents"), el("div", { className: "badges" }, ...AGENTS.map(person)),
     ];
   },
@@ -277,12 +292,22 @@ function actions(r, kind, id) {
       cell: DESK, name: "desk.release", may: r.may["desk.release"], key: "list-" + r.id, place: id,
       body: { record: r.id, revision: String(r.revision), listed: r.listing ? 0 : 1 },
       what: (r.listing ? "Withdraw " : "List ") + r.title }),
+    id === "app_hr" && r.title === nameOf("person_mina") &&
+      ((r.kind === "employee" && r.fields.candidate && !["Leaving","Departed"].includes(r.stage)) ||
+       (r.kind === "performance" && r.fields.subject === "person_mina" && r.stage === "Shared")) &&
+      btn("Show directory reference", () => sheet("Directory reference", [
+        el("p",{},r.kind === "employee" ? "Give this ID to Sam in IT to grant access from People → Directory." :
+          "Victoria can use this ID in People → Directory to promote the active employee."),
+        el("input",{readOnly:true,value:r.id,onclick:(e)=>e.target.select(),aria:{label:"Record ID"}})])),
+    r.listing && btn("Open public site", () => openWorld("site")),
+    id === "app_hr" && r.kind === "candidate" && r.stage === "Interview" && btn("Invite by calendar", () => openWorld("compose", { channel: "calendar", message: "Interview · "+r.fields.interview+" · "+r.fields.time })),
+    id === "app_hr" && r.kind === "employee" && r.stage === "Preboarding" && btn("Ship equipment", () => openWorld("compose", { channel: "ship" })),
     r.listing && el("small", {}, "Listed · Changing this record removes it from the next export."),
     role && whois(P.person).team === "people" && btn("Add applicant", () => start("candidate", { role: r.id })),
     id === "app_hr" && r.kind === "candidate" && r.stage === "Hired" && r.may["desk.edit"].allow &&
       btn("Start onboarding", () => start("employee", { name: r.title, candidate: r.id, position: display(r.fields.role) })),
     id === "app_hr" && r.kind === "employee" && r.stage === "Active" && r.may["desk.edit"].allow &&
-      btn("Set goals", () => start("performance", { employee: r.title, manager: r.fields.manager })),
+      btn("Set goals", () => start("performance", { employee: r.title, manager: r.fields.manager, ...(r.title === nameOf("person_mina") ? { subject: "person_mina" } : {}) })),
     id === "app_hr" && r.kind === "employee" && r.stage === "Preboarding" && appOf("app_kits")?.live &&
       btn("Request kit", () => openApp("app_kits").enter("kit", { who: r.title, needed_by: r.fields.start })),
     id === "app_contracts" && r.stage === "Renewal due" &&

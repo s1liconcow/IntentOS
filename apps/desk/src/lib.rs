@@ -8,6 +8,8 @@ mod jobs;
 mod prompts;
 mod forge;
 mod workflow;
+mod outside;
+mod procedures;
 
 wit_bindgen::generate!({ path: "../../wit", world: "app" });
 
@@ -223,6 +225,7 @@ impl Guest for Desk {
         };
         let row = match id.split('_').next().unwrap_or_default() {
             "agent" => return Ok(json!({"type":"Agent","id":id}).to_string()),
+            "link" => return Ok(outside::resource(id)?.to_string()),
             "ask" => return Ok(prompts::resource(id)?.to_string()),
             "job" => return Ok(jobs::resource(id)?.to_string()),
             "git" => return Ok(forge::resource(id)?.to_string()),
@@ -264,6 +267,7 @@ impl Guest for Desk {
             tables::execute("DELETE FROM listing WHERE record_id=?",&[s("id")])?;
         }
         match ev.kind.as_str() {
+            k if k.starts_with("desk.exchange_") => return outside::apply(&ev,&p),
             k if k.starts_with("desk.prompt_") => return prompts::apply(&ev,&p),
             k if k.starts_with("desk.job_") => return jobs::apply(&ev,&p),
             k if k.starts_with("desk.git_") => return forge::apply(&ev,&p),
@@ -401,6 +405,7 @@ impl Guest for Desk {
     fn answer(name: String, _args: String) -> Result<String, Rejection> {
         let out = match name.as_str() {
             "desk.prompts" => prompts::list()?,
+            "desk.exchanges" => outside::list()?,
             "desk.jobs" => jobs::list()?,
             "desk.forge" => forge::list()?,
             "desk.board" => workflow::board()?,
@@ -449,6 +454,9 @@ impl Desk {
         let person = cmd.on_behalf_of.as_deref().unwrap_or(&cmd.actor);
         let new_id = |kind: &str| new_id(cmd,kind);
         match cmd.name.as_str() {
+            "desk.exchange" => outside::send(cmd,&body,person),
+            "desk.authorize" => outside::authorize(&body),
+            "desk.simulate" => outside::reply(&body),
             "desk.respond" => prompts::respond(&body),
             "desk.delegate" => jobs::sign(cmd,body),
             "desk.cancel_job" => jobs::cancel(&body),
@@ -545,9 +553,13 @@ impl Desk {
                 }
                 workflow::validate(id,&kind.id,&fields,None)?;
                 let rec = new_id("rec");
-                Ok(vec![event("desk.record_created", &rec, json!({
+                let mut events = vec![event("desk.record_created", &rec, json!({
                     "id": rec, "app": id, "kind": kind.id, "title": title, "owner": person, "cost_center": body["cost_center"],
-                    "amount": amount, "stage": kind.stages[0], "fields": fields }))])
+                    "amount": amount, "stage": kind.stages[0], "fields": fields }))];
+                if let Some(link) = body["intake"].as_str() {
+                    events.push(outside::import(link,person,id,&kind.id,&fields,&rec)?);
+                }
+                Ok(events)
             }
             name @ ("desk.move" | "desk.approve" | "desk.auto_approve") => {
                 let id = str_of(&body, "record")?;

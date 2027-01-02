@@ -1,6 +1,6 @@
 # Finance controller
 
-As Mei Tanaka, review Purchase orders by requester, status and vendor. Compare the approval event to the posting in the commitment book. Ask the requester to confirm delivery. Match the supplier reference and exact invoice total. Verify that the two offsetting commitment entries bring the open balance back down. Actual payment is external.
+As Mei Tanaka, review Purchase orders by requester, status and vendor. Compare the approval event to the posting in the commitment book. Ask the requester to confirm delivery. Match the supplier reference and exact invoice total. Verify that the two offsetting commitment entries bring the open balance back down. Select the matched order and prepare a vendor ACH payment or wire in **Outside world → Bank & payroll**. Victoria releases it. Post the settlement, reconcile the bank reference, and compare the journal to the original invoice. Lose a bank reply and confirm the original is looked up before any further action. A later return must leave the original posting visible. All funds are fictional.
 
 Try matching before receipt, entering the wrong total and reusing an invoice for the same vendor. Each must fail without a second journal. A controller cannot match their own order.
 

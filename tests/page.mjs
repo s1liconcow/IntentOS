@@ -42,6 +42,80 @@ const pause = (page) => page.evaluate(() => { desk.story.paused = true; });
 const intact = async (page) => assert.deepEqual(await page.evaluate(() => desk.P.problems), []);
 
 const runs = {
+  async practice() {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(new URL("?practice", url).href);
+    await page.getByRole("button", { name: "Run all 84" }).click({ timeout: 90_000 });
+    const result = page.locator("#practice[data-result]");
+    await result.waitFor({ timeout: 720_000 });
+    const status = await page.locator("#practice [role=status]").innerText();
+    assert.equal(await result.getAttribute("data-result"), "passed", status);
+    assert.equal(await page.locator("[data-verified]").count(), 84);
+    assert.ok(await page.evaluate(() => !desk.P.objects.durable && !desk.story.begun));
+    assert.deepEqual(await page.evaluate(async () => (await indexedDB.databases()).map((x) => x.name)), []);
+    const download = page.waitForEvent("download");
+    await page.getByText("Download receipts").click();
+    const receipts = JSON.parse(await readFile(await (await download).path(), "utf8"));
+    assert.equal(new Set(receipts.map((x) => x.id)).size, 84);
+    assert.ok(receipts.every((x) => x.receipt.slot > 0 && x.receipt.id.startsWith("cmd_")));
+    assert.deepEqual(errors, []);
+    if (shots) await page.screenshot({ path: shots + "/practice.png" });
+    await context.close();
+  },
+
+  async outside() {
+    const {page, shot} = await open("outside");
+    await pause(page);
+    await app(page,"world");
+    const w=win(page,"Outside world"), click=(name)=>w.getByRole("button",{name,exact:true}).click();
+    await click("Review request");
+    await decide(page,"You can do this");
+    await click("Deliver");
+    await click("Simulate reply");
+    await w.getByText("Answered",{exact:true}).waitFor();
+    await shot("mail");
+    await click("Bank & payroll");
+    await as(page,"Mei Tanaka");
+    await click("Prepare");
+    await w.getByText("Prepared",{exact:true}).waitFor();
+    await click("Release instruction");
+    await page.locator("#check").getByText("A rule stops you doing this").waitFor();
+    await page.keyboard.press("Escape");
+    await as(page,"Victoria Hale");
+    await click("Release instruction");
+    await decide(page,"You can do this");
+    await click("Lose bank reply");
+    await click("Look up original");
+    await click("Post settlement");
+    await click("Reconcile");
+    await w.getByText("Reconciled",{exact:true}).waitFor();
+    await shot("payroll");
+    await click("Prepare tax filing");
+    await decide(page,"You can do this");
+    await w.getByText("Prepared",{exact:true}).waitFor();
+    await as(page,"Ada Okafor");
+    await w.getByText(/bank feed is restricted/).waitFor();
+    await click("Activity");
+    assert.equal(await w.getByText("Answered").count(),0);
+    await click("Journeys");
+    assert.equal(await w.getByText("Open company rehearsal", { exact:false }).getAttribute("href"), "?practice");
+    await click("Operations");
+    await w.getByLabel("Department operation").selectOption("68");
+    await click("Review request");
+    await decide(page, "You can do this");
+    await w.getByText("Waiting for Victoria to sign").waitFor();
+    await as(page, "Victoria Hale");
+    await click("Sign intent");
+    await decide(page, "You can do this");
+    await as(page, "Ada Okafor");
+    await click("Deliver");
+    await w.getByText(/197 released/).waitFor();
+    await intact(page);
+    await page.context().close();
+  },
   async recurring() {
     const { page } = await open("recurring");
     await pause(page);
@@ -188,6 +262,118 @@ const runs = {
     await card.getByText("Confirm setup").waitFor();
     await intact(page);
     await outside.context().close();
+    await page.context().close();
+  },
+
+  async employment() {
+    const { page, shot } = await open("employment");
+    await pause(page);
+    const nadia = "Nadia Haddad", sam = "Sam Idowu", victoria = "Victoria Hale";
+    const name = "Mina Farahani";
+    const w = win(page, "People");
+    page.setDefaultTimeout(20000);
+    const tab = (name) => w.getByRole("tab", { name, exact: true }).click();
+    const button = (box, name) => box.getByRole("button", { name, exact: true });
+    const fill = async (entries) => {
+      for (const [key, val] of Object.entries(entries)) {
+        const input = w.locator("#app_hr-" + key);
+        if (await input.evaluate((e) => e.tagName === "SELECT")) await input.selectOption(val);
+        else await input.fill(val);
+      }
+    };
+    const reference = async () => {
+      await button(card, "Show directory reference").click();
+      const id = await page.locator("#sheet").getByLabel("Record ID").inputValue();
+      await page.keyboard.press("Escape");
+      return id;
+    };
+    const profile = async (action, id) => {
+      await button(w, action).click();
+      await page.locator("#sheet input").fill(id);
+      await button(page.locator("#sheet"), "Review change").click();
+      await decide(page, "You can do this");
+    };
+    await as(page, nadia);
+    await app(page, "app_hr");
+    await tab("Hiring");
+    await button(w, "New role").click();
+    await fill({ title:"Platform engineer", team:"Engineering", level:"Mid", start:"2027-03-01", location:"Remote",
+      description:"Own availability", criteria:"Incident management" });
+    await button(w, "Add role").click();
+    const opening = w.locator(".card", { hasText:"Platform engineer" });
+    await opening.waitFor();
+    await as(page, victoria);
+    await button(opening, "Approve opening").click();
+    await decide(page, "You can do this");
+    await as(page, nadia);
+    await button(opening, "List publicly").click();
+    await decide(page, "You can do this");
+    await button(opening, "Open public site").click();
+    const world = win(page, "Outside world");
+    await world.getByText("Apply for this role").click();
+    await world.getByLabel("Full name").fill(name);
+    await world.getByLabel("Contact email").fill("mina@isola.test");
+    await button(world, "Review submission").click();
+    await decide(page, "You can do this");
+    await button(world, "Review application").click();
+    await decide(page, "You can do this");
+    await world.getByText("Imported", { exact:true }).waitFor();
+    await button(world, "Close Outside world").click();
+    await tab("Candidates");
+    const card = w.locator(".card", { hasText:name });
+    const step = (s) => button(card, s).click();
+    await step("Edit");
+    await fill({ screening:"Meets criteria", interview:"2027-02-15", time:"12 UTC", interviewer:"person_grace",
+      feedback:"Diagnosed a complex outage", terms:"Start March 1" });
+    await button(w,"Save changes").click();
+    await card.getByText("Meets criteria").waitFor();
+    for (const s of ["Shortlist", "Schedule interview", "Recommend offer"]) await step(s);
+    await button(card, "Approve offer").waitFor();
+    await as(page, victoria);
+    await step("Approve offer");
+    await decide(page, "You can do this");
+    await as(page, nadia);
+    await step("Record acceptance");
+    await step("Start onboarding");
+    await fill({ start:"2027-03-01", manager:"person_grace", buddy:"person_ada", equipment:"Laptop HR-031" });
+    await button(w,"Add employee").click();
+    const employee = await reference();
+    await as(page,sam);
+    await tab("Directory");
+    await profile("Grant Engineering access", employee);
+    const identity = w.locator(".badge", { hasText:name });
+    await identity.getByText("Platform engineer").waitFor();
+    await as(page,nadia);
+    await tab("Onboarding");
+    await step("Edit");
+    await fill({ accounts:"Mailbox provisioned", checkin:"Orientation complete" });
+    await button(w, "Save changes").click();
+    await card.getByText("Orientation complete").waitFor();
+    await step("Confirm setup");
+    await step("Complete onboarding");
+    await step("Set goals");
+    await fill({ due:"2027-04-30", goals:"Availability", reflection:"Launched on call", feedback:"Meets goals", rating:"Exceeds", next:"Mentor an engineer" });
+    await button(w, "Add review").click();
+    await step("Record reflection");
+    await step("Submit assessment");
+    await button(card,"Sign off").waitFor();
+    await as(page,victoria);
+    await step("Sign off");
+    await decide(page, "You can do this");
+    await as(page,nadia);
+    await step("Record discussion");
+    const review = await reference();
+    await as(page,victoria);
+    await tab("Directory");
+    await profile("Promote to lead", review);
+    await page.locator("#check").waitFor({ state:"hidden" });
+    await identity.getByText("Engineering lead").waitFor();
+    await identity.getByText(/Approves up to \$5,000/).waitFor();
+    await shot("lead");
+    await as(page,sam);
+    await button(identity, "End access").click();
+    await identity.getByText("Access ended").waitFor();
+    await intact(page);
     await page.context().close();
   },
 
@@ -426,6 +612,7 @@ const runs = {
     await shot("rule");
     await map.locator('[data-key="rule-record.no_self_approval"]').click();
     assert.ok(await map.locator(".gnode.rule").count() > 45);
+    for (const team of ["pending", "marketing"]) await map.locator('[data-key="who-' + team + '"]').waitFor();
     await shot("all");
     await map.getByRole("tab", { name: "Limits" }).click();
     await map.getByText("Changes per second").waitFor();

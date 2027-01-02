@@ -20,3 +20,25 @@ lines = [
   { account = "9900", amount = "+total" },
 ]
 example = { event = { total = 500000 }, gives = { 9100 = -500000, 9900 = 500000 } }
+
+[[rule]]
+id = "cash.v1"
+on = "books.bank_posted"
+book = "actual"
+from = 2026-01-01
+lines = [
+  { account = "1000", amount = "+delta" },
+  { account = "1990", amount = "-delta" },
+]
+example = { event = { delta = -1050 }, gives = { 1000 = -1050, 1990 = 1050 } }
+
+[[rule]]
+id = "return.v1"
+on = "books.bank_reversed"
+book = "actual"
+from = 2026-01-01
+lines = [
+  { account = "1000", amount = "+delta" },
+  { account = "1990", amount = "-delta" },
+]
+example = { event = { delta = -1050 }, gives = { 1000 = -1050, 1990 = 1050 } }

@@ -10,7 +10,7 @@ linger_ms = 20
 
 [objects.person]
 label = "internal"
-view  = "end_person"
+view  = "view_profile"
 
 [commands."org.end_person"]
 action = "end_person"
@@ -35,3 +35,17 @@ action = "view_policy"
 
 [limits]
 memory_mb = 0
+
+[commands."org.grant"]
+action = "grant_access"
+object = "person"
+[commands."org.grant".body]
+person = { type = "string", min = 1, max = 80 }
+evidence = { type = "string", min = 4, max = 160 }
+
+[commands."org.promote"]
+action = "promote_person"
+object = "person"
+[commands."org.promote".body]
+person = { type = "string", min = 1, max = 80 }
+evidence = { type = "string", min = 4, max = 160 }

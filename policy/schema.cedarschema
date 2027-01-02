@@ -96,3 +96,22 @@ action file_ticket in [write] appliesTo { principal: [Person, Agent], resource: 
 action change_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
 action close_ticket in [write] appliesTo { principal: [Person, Agent], resource: [Ticket], context: Session };
 action record_outcome in [write] appliesTo { principal: [Service], resource: [Cell], context: Session };
+
+entity Transfer = { owner: Person, rail: String, amount: Long, requester?: Person, profile?: String };
+action view_bank in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action view_transfer in [read] appliesTo { principal: [Person], resource: [Transfer], context: Session };
+action pay_vendor in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+action prepare_transfer in [write] appliesTo { principal: [Person], resource: [Transfer], context: Session };
+action release_transfer in [write] appliesTo { principal: [Person], resource: [Transfer], context: Session };
+action file_tax in [write] appliesTo { principal: [Person], resource: [Transfer], context: Session };
+action bank_event in [write] appliesTo { principal: [Person], resource: [Transfer], context: Session };
+
+entity Exchange = { owner: Person, channel: String, endpoint: String };
+action view_exchange in [read] appliesTo { principal: [Person, Agent], resource: [Exchange], context: Session };
+action exchange in [write] appliesTo { principal: [Person, Agent], resource: [Exchange], context: Session };
+action receive_exchange in [write] appliesTo { principal: [Person], resource: [Exchange], context: Session };
+
+action view_profile in [read] appliesTo { principal: [Person], resource: [Person], context: Session };
+action grant_access in [write] appliesTo { principal: [Person], resource: [Person], context: Session };
+action promote_person in [write] appliesTo { principal: [Person], resource: [Person], context: Session };
+action authorize_exchange in [write] appliesTo { principal: [Person], resource: [Exchange], context: Session };
