@@ -132,7 +132,7 @@ export const openWelcome = () => openWindow("welcome", { title: "Welcome to the 
       go("Watch an app being made", "Nadia needs one. The agents are drafting it in a thread, and you can change it.", () => { closeWindow("welcome"); openShop(); showChat(REQUESTS, P.messages.some((m) => m.id === "msg_storya00") ? "msg_storya00" : null); }),
       go("Ask your chief of staff", "Wren knows what's waiting for you and who's near their budget.", () => { closeWindow("welcome"); showChat(chanOf(helperOf(P.person))); }),
       go("Sign off a deal", "See every rule that bears on it first. Then act as Lena and try the same.", () => { closeWindow("welcome"); openApp("app_crm"); }),
-      go("Follow the money", "Dollars, tokens, memory, compute and storage, by team or by project.", () => { closeWindow("welcome"); openResources(); }),
+      go("Follow the money", "One dollar budget for each project, and what approvals, tokens, memory, compute and storage took from it.", () => { closeWindow("welcome"); openResources(); }),
       go("Run something old", "A help desk program from 2014 that has never heard of any of this, held to the same rules.", () => { closeWindow("welcome"); openTickets(); }),
       go("Write something together", "A document, a deck, a sheet and a dashboard that agents suggest changes to.", () => { closeWindow("welcome"); openArtifact("art_onboarding"); })),
     el("button", { type: "button", className: "quiet again", onclick: () => document.getElementById("tour-again").click() }, "Take the tour"),

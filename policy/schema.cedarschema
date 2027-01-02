@@ -12,7 +12,7 @@ entity App = { owner: Person };
 entity Record = {
   app: String, owner: Person, cost_center: String, amount: Long,
   spends?: Bool,               // whether approving it draws on a budget; a deal brings money in
-  budget_left?: Long,          // dollars its project has left, in minor units
+  budget_left?: Long,          // what its project has left, in minor units
   auto_total?: Long,           // what rules have already approved for its owner without a person
   findings?: Long,             // problems the record's engine still finds
   worked_by?: Person,          // whoever answers for the last change to it
@@ -23,8 +23,9 @@ entity Channel = { open: Bool, teams: Set<Team>, people: Set<Person>, agents: Se
 // A ticket in the old service desk. The app doesn't judge anything; it's told who is asking, and believes it.
 entity Ticket = { reporter: Person, severity: String, status?: String };
 
-type Meter = { cap: Long, used: Long };
-entity Project = { cost_center: String, tokens: Meter, memory: Meter, compute: Meter, storage: Meter };
+// What one token, MB-hour, core-second or MB kept for a month costs. This and a project's budget are in millionths of a dollar.
+type Prices = { tokens: Long, memory: Long, compute: Long, storage: Long };
+entity Project = { cost_center: String, budget_left: Long, prices: Prices };
 
 type Session = {
   now: Long,                   // seconds
@@ -33,7 +34,7 @@ type Session = {
   policy_age: Long,            // seconds since this node confirmed its copy was current
   place: String,               // where this session was started: "office", "abroad" or "datacenter"
   recent: Long,                // changes this principal made in this cell in the last second
-  amount: Long, unit: String,  // what the command measures out, or 0 and ""
+  cost: Long,                  // what the command would use, in millionths of a dollar, or 0
 };
 
 action read, write;

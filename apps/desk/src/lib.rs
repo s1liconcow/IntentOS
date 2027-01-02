@@ -48,8 +48,8 @@ const WORK: &str = "id engine version input output findings app kind";
 const WORKS: &str = "SELECT record_id, engine, version, input, output, findings, app_id, kind FROM work JOIN record USING (record_id)";
 const CHANNEL: &str = "id name topic kind members";
 const CHANNELS: &str = "SELECT channel_id, name, topic, kind, members FROM channel";
-const PROJECT: &str = "id name cost_center app earns";
-const PROJECTS: &str = "SELECT project_id, name, cost_center, app_id, earns FROM project";
+const PROJECT: &str = "id name cost_center app earns cap";
+const PROJECTS: &str = "SELECT project_id, name, cost_center, app_id, earns, cap FROM project";
 const BLOCK: &str = "id version content by for suggestion suggested_by position";
 const BLOCKS: &str = "SELECT block_id, version, content, written_by, acting_for, suggestion, suggested_by, position FROM block WHERE artifact_id = ?";
 /// The approver when a rule did it.
@@ -84,22 +84,36 @@ fn resource(row: &Json) -> Json {
         return json!({ "type": "Channel", "id": row["id"], "attrs": { "open": row["kind"] == "open",
             "teams": list("teams", "Team"), "people": list("people", "Person"), "agents": list("agents", "Agent") } });
     }
-    let mut attrs = json!({ "cost_center": row["cost_center"] });
-    for m in ["tokens", "memory", "compute", "storage"] {
-        attrs[m] = row["meters"][m].clone();
-    }
-    json!({ "type": "Project", "id": row["id"], "attrs": attrs })
+    json!({ "type": "Project", "id": row["id"], "attrs": { "cost_center": row["cost_center"], "budget_left": left(row), "prices": row["prices"] } })
 }
 fn channel(id: &str) -> Result<Json, Rejection> {
     one(CHANNELS, "channel_id", id, CHANNEL, "channel")
 }
 
-/// Projects, each with its five budgets.
+/// What a project has left, in millionths of a dollar. Approvals and work both come out of it.
+fn left(project: &Json) -> i64 {
+    (project["cap"].as_i64().unwrap_or(0) - project["spent"].as_i64().unwrap_or(i64::MAX / 2)).max(0)
+}
+/// What one unit of each kind of work costs.
+fn prices() -> Result<Json, Rejection> {
+    Ok(Json::Object(rows("SELECT resource, micros FROM price", &[], "resource micros")?.into_iter().filter_map(|p| Some((p["resource"].as_str()?.to_string(), p["micros"].clone()))).collect()))
+}
+fn cost(prices: &Json, resource: &str, amount: i64) -> Result<i64, Rejection> {
+    let price = prices[resource].as_i64().ok_or_else(|| no("invalid", format!("there's no price for {resource}")))?;
+    price.checked_mul(amount).ok_or_else(|| no("invalid", "that's more than anyone could use"))
+}
+
+/// Projects, each with its one budget and where it went.
 fn projects() -> Result<Vec<Json>, Rejection> {
     let mut list = rows(&format!("{PROJECTS} ORDER BY project_id"), &[], PROJECT)?;
-    for m in rows("SELECT project_id, resource, cap, used FROM meter", &[], "project resource cap used")? {
+    let prices = prices()?;
+    for p in &mut list {
+        (p["spent"], p["prices"]) = (json!(0), prices.clone());
+    }
+    for m in rows("SELECT project_id, resource, used, cost FROM meter", &[], "project resource used cost")? {
         if let (Some(p), Some(r)) = (list.iter_mut().find(|p| p["id"] == m["project"]), m["resource"].as_str()) {
-            p["meters"][r] = json!({ "cap": m["cap"], "used": m["used"] });
+            p["spent"] = json!(p["spent"].as_i64().unwrap_or(0) + m["cost"].as_i64().unwrap_or(0));
+            p["meters"][r] = json!({ "used": m["used"], "cost": m["cost"] });
         }
     }
     Ok(list)
@@ -126,8 +140,7 @@ fn judged(records: &mut [Json]) -> Result<(), Rejection> {
             let spends = p["earns"] == 0;
             attrs["spends"] = json!(spends);
             if spends {
-                let n = |k: &str| p["meters"]["dollars"][k].as_i64().unwrap_or(0);
-                attrs["budget_left"] = json!((n("cap") - n("used")).max(0));
+                attrs["budget_left"] = json!(left(p) / CENT);
                 attrs["auto_total"] = totals.iter().find(|t| t["owner"] == r["owner"]).map_or(json!(0), |t| t["total"].clone());
                 r["project"] = p["id"].clone();
             }
@@ -181,10 +194,9 @@ fn worked_out(r: &Json, input: &Json, base: i64, note: &str) -> Result<Json, Rej
     Ok(p)
 }
 
-const RESOURCES: [&str; 5] = ["dollars", "tokens", "memory", "compute", "storage"];
-fn known_resource(name: &str) -> Result<&str, Rejection> {
-    RESOURCES.contains(&name).then_some(name).ok_or_else(|| no("invalid", "there's no such resource"))
-}
+/// Records count cents, and budgets count millionths of a dollar, because a token costs a few of them.
+const CENT: i64 = 10_000;
+const RESOURCES: [&str; 5] = ["approved", "tokens", "memory", "compute", "storage"];
 fn word(s: &str) -> Result<&str, Rejection> {
     let fine = (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
     fine.then_some(s).ok_or_else(|| no("invalid", "a block's ID is lowercase letters and digits"))
@@ -236,9 +248,21 @@ impl Guest for Desk {
                     ("projects", "desk.project_imported"), ("records", "desk.record_imported"), ("channels", "desk.channel_opened"),
                     ("artifacts", "desk.artifact_made"), ("messages", "desk.message_imported"),
                 ];
+                for (resource, micros) in body["prices"].as_object().into_iter().flatten() {
+                    events.push(event("desk.price_set", &format!("price_{resource}"), json!({ "resource": resource, "micros": micros })));
+                }
                 for (list, kind) in kinds {
                     for r in body[list].as_array().into_iter().flatten() {
-                        events.push(event(kind, str_of(r, "id")?, r.clone()));
+                        let mut r = r.clone();
+                        if list == "projects" {
+                            // Work from before the import is charged at the prices it brings.
+                            for kind in RESOURCES {
+                                let used = r["used"][kind].as_i64().unwrap_or(0);
+                                let cost = if kind == "approved" { used * CENT } else { cost(&body["prices"], kind, used)? };
+                                r["meters"][kind] = json!({ "used": used, "cost": cost });
+                            }
+                        }
+                        events.push(event(kind, str_of(&r, "id")?, r.clone()));
                     }
                 }
                 for w in body["works"].as_array().into_iter().flatten() {
@@ -317,7 +341,7 @@ impl Guest for Desk {
                     _ => "desk.record_moved",
                 };
                 if approving {
-                    // Approved spending comes out of the project's dollars in the same transaction.
+                    // Approved spending comes out of the project's budget in the same transaction.
                     let list = projects()?;
                     if let Some(from) = payer(&list, &r).filter(|p| p["earns"] == 0 && r["amount"] != 0) {
                         p["project"] = from["id"].clone();
@@ -326,14 +350,15 @@ impl Guest for Desk {
                 }
                 Ok(vec![event(what, id, p)])
             }
-            name @ ("desk.use" | "desk.set_cap") => {
+            "desk.use" => {
+                let (id, resource, amount) = (str_of(&body, "project")?, str_of(&body, "resource")?, body["amount"].as_i64().unwrap_or(0));
+                // The cost goes in the event, so a later price doesn't change what this was charged.
+                let cost = cost(&prices()?, resource, amount)?;
+                Ok(vec![event("desk.resource_used", id, json!({ "project": id, "resource": resource, "amount": amount, "cost": cost }))])
+            }
+            "desk.set_cap" => {
                 let id = str_of(&body, "project")?;
-                let resource = known_resource(str_of(&body, "resource")?)?;
-                if name == "desk.use" && resource == "dollars" {
-                    return Err(no("rejected", "dollars are spent by approving something, not by using them"));
-                }
-                let what = if name == "desk.use" { "desk.resource_used" } else { "desk.cap_set" };
-                Ok(vec![event(what, id, json!({ "project": id, "resource": resource, "amount": body["amount"] }))])
+                Ok(vec![event("desk.cap_set", id, json!({ "project": id, "amount": body["amount"] }))])
             }
             "desk.open_dm" => {
                 let other = str_of(&body, "person")?;
@@ -433,7 +458,8 @@ impl Guest for Desk {
                 let by = if ev.kind == "desk.record_approved" { ev.actor.as_str() } else { POLICY };
                 tables::execute("UPDATE record SET stage = ?, approved_by = ? WHERE record_id = ?", &[s("to"), text(by), s("id")])?;
                 if p["project"].is_string() {
-                    tables::execute("UPDATE meter SET used = used + ? WHERE project_id = ? AND resource = 'dollars'", &[n("amount"), s("project")])?;
+                    let sql = "UPDATE meter SET used = used + ?1, cost = cost + ?1 * ?3 WHERE project_id = ?2 AND resource = 'approved'";
+                    tables::execute(sql, &[n("amount"), s("project"), Value::Integer(CENT)])?;
                 }
             }
             "desk.work_run" => {
@@ -451,18 +477,22 @@ impl Guest for Desk {
                 }
             }
             "desk.project_imported" => {
-                let v = [s("id"), s("name"), s("cost_center"), s("app"), n("earns")];
-                tables::execute("INSERT INTO project VALUES (?, ?, ?, ?, ?)", &v)?;
+                let v = [s("id"), s("name"), s("cost_center"), s("app"), n("earns"), n("cap")];
+                tables::execute("INSERT INTO project VALUES (?, ?, ?, ?, ?, ?)", &v)?;
                 for r in RESOURCES {
                     let m = |k: &str| Value::Integer(p["meters"][r][k].as_i64().unwrap_or(0));
-                    tables::execute("INSERT INTO meter VALUES (?, ?, ?, ?)", &[s("id"), text(r), m("cap"), m("used")])?;
+                    tables::execute("INSERT INTO meter VALUES (?, ?, ?, ?)", &[s("id"), text(r), m("used"), m("cost")])?;
                 }
             }
             "desk.resource_used" => {
-                tables::execute("UPDATE meter SET used = used + ? WHERE project_id = ? AND resource = ?", &[n("amount"), s("project"), s("resource")])?;
+                let sql = "UPDATE meter SET used = used + ?, cost = cost + ? WHERE project_id = ? AND resource = ?";
+                tables::execute(sql, &[n("amount"), n("cost"), s("project"), s("resource")])?;
+            }
+            "desk.price_set" => {
+                tables::execute("INSERT INTO price VALUES (?1, ?2) ON CONFLICT (resource) DO UPDATE SET micros = excluded.micros", &[s("resource"), n("micros")])?;
             }
             "desk.cap_set" => {
-                tables::execute("UPDATE meter SET cap = ? WHERE project_id = ? AND resource = ?", &[n("amount"), s("project"), s("resource")])?;
+                tables::execute("UPDATE project SET cap = ? WHERE project_id = ?", &[n("amount"), s("project")])?;
             }
             "desk.channel_opened" => {
                 let v = [s("id"), s("name"), s("topic"), s("kind"), text(p["members"].to_string())];

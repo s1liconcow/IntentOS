@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "desk"
-tables    = ["app", "record", "project", "meter", "channel", "message", "artifact", "block", "work", "step"]
+tables    = ["app", "record", "project", "price", "meter", "channel", "message", "artifact", "block", "work", "step"]
 linger_ms = 20
 
 [objects.app]
@@ -90,7 +90,7 @@ stage  = { type = "string", min = 1, max = 40 }
 [commands."desk.use"]               # what an agent's work took
 action  = "use_resource"
 object  = "project"
-measure = { amount = "amount", unit = "resource" }
+measure = { amount = "amount", unit = "resource", prices = "prices" }
 [commands."desk.use".body]
 project  = { type = "string", min = 1, max = 60 }
 resource = { type = "string", min = 1, max = 20 }
@@ -100,9 +100,8 @@ amount   = { type = "integer", min = 1, max = 1_000_000_000_000 }
 action = "set_cap"
 object = "project"
 [commands."desk.set_cap".body]
-project  = { type = "string", min = 1, max = 60 }
-resource = { type = "string", min = 1, max = 20 }
-amount   = { type = "integer", min = 0, max = 1_000_000_000_000 }
+project = { type = "string", min = 1, max = 60 }
+amount  = { type = "integer", min = 0, max = 1_000_000_000_000_000 }  # millionths of a dollar
 
 [commands."desk.open_dm"]
 action = "open_dm"

@@ -10,16 +10,17 @@ function shape(id, resource, d) {
   const k = code(id + resource), grown = 1 + (d - START) / (90 + (k % 80));
   return Math.max(0.05, grown) * (holiday ? 0.22 : off ? 0.34 : 1) * (0.72 + seed(d + k) * 0.6);
 }
-/** The last `n` days for each of `projects`, oldest first: [{ date, <project id>: amount }]. `used` gives each one's month so far. */
+/** The last `n` days for each of `projects`, oldest first: [{ date, <project id>: cost }]. Each project's cost so far is its last 30 days.
+ *  `resource` is one of the things that draw on a budget, or "all". */
 export function history(projects, resource, n) {
   const now = new Date(), today = Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000);
   const rows = Array.from({ length: n }, (_, i) => ({ date: new Date((today - n + 1 + i) * 86_400_000) }));
   for (const p of projects) {
-    const used = p.meters[resource].used, k = code(p.id);
-    if (resource === "storage") rows.forEach((r, i) => { r[p.id] = used * (1 - (n - 1 - i) * (0.0025 + (k % 5) * 0.0006)) * (i === n - 1 ? 1 : 0.996 + seed(i + k) * 0.004); });
-    else {
-      const month = Array.from({ length: 30 }, (_, i) => shape(p.id, resource, today - i)).reduce((a, b) => a + b, 0);
-      rows.forEach((r, i) => { r[p.id] = (used * shape(p.id, resource, today - n + 1 + i)) / month; });
+    for (const r of rows) r[p.id] = 0;
+    for (const kind of resource === "all" ? Object.keys(p.meters) : [resource]) {
+      // What's stored costs about the same every day. Everything else follows the working week.
+      const on = (d) => (kind === "storage" ? 1 + (d - today) * 0.002 : shape(p.id, kind, d)), month = Array.from({ length: 30 }, (_, i) => on(today - i)).reduce((a, b) => a + b, 0);
+      rows.forEach((r, i) => { r[p.id] += (p.meters[kind].cost * on(today - n + 1 + i)) / month; });
     }
   }
   return rows;

@@ -12,7 +12,7 @@ From source: `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists wh
 
 ## What's real and what's staged
 
-Real: the kernels, the Rust nodes, SQLite, Cedar, Wasmtime, a signing key for every person and agent, the thin apps, and the hash-chained log. The nodes also enforce who is in a channel, project budgets, changes per second, approval by rule and every refusal. The policy checks are their own dry runs, and each item's history comes from the log.
+Real: the kernels, the Rust nodes, SQLite, Cedar, Wasmtime, a signing key for every person and agent, the thin apps, and the hash-chained log. The nodes also enforce who is in a channel, project budgets in dollars, changes per second, approval by rule and every refusal. The policy checks are their own dry runs, and each item's history comes from the log.
 
 The engines are real. These are the nine calculations behind the departments' apps:
 
@@ -37,7 +37,7 @@ Staged:
 - Agents and colleagues follow a script (`web/story.js`), and requests in chat are understood by pattern (`web/assist.js`). No AI model is called. Each line, draft and suggestion is still a real signed command.
 - The agents that work on cases don't follow a script, but they don't call a model either. Each follows a short written method (`web/crew.js`) that reads what the engine said and picks the next thing to try. Change a case halfway and they carry on from there.
 - The cases (`web/cases.js`) are made up, and so is the traffic that Release watch looks at.
-- The amounts that agents report using, and the day-by-day charts (`web/usage.js`), are made up. The budgets that those amounts count against are enforced. They don't start again each month.
+- The amounts that agents report using, and the day-by-day charts (`web/usage.js`), are made up. The budgets that those amounts count against are enforced. They don't start again each month. What a token, a GB-hour, a processor hour and a GB-month cost (`PRICES` in `web/seed.js`) are placeholders.
 - Picking a person stands in for signing in, and you choose where they're working from. The rules about places are enforced on that choice.
 - The object store is this browser.
 
@@ -62,7 +62,7 @@ Staged:
 | `web/legacy.js` | The old service desk's window |
 | `web/chat.js`, `web/assist.js` | The chat drawer, and what the agents in it answer |
 | `web/checks.js`, `web/graph.js` | The policy check, and the Policy window |
-| `web/resources.js` | Budgets and use, by team and project |
+| `web/resources.js` | Each project's one dollar budget, and what approvals, tokens, memory, compute and storage took from it |
 | `web/artifacts.js` | Documents, slides, sheets and dashboards that people and agents share |
 | `web/origin.js` | The small icon that says who made something, and its history |
 | `web/os.js`, `web/office.js` | Windows, and the view |

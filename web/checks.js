@@ -19,10 +19,10 @@ function facts(r, ask) {
   const owner = nameOf((a.owner ?? a.requested_by)?.__entity.id), said = [];
   if (!a.amount) said.push(`${owner} asked for this, and it has no cost.`);
   else if (a.spends) {
-    const p = P.projects.find((p) => p.id === P.records.find((x) => x.id === r.resource.id)?.project), d = p?.meters.dollars;
+    const p = P.projects.find((p) => p.id === P.records.find((x) => x.id === r.resource.id)?.project), after = p && p.spent + a.amount * 10_000;
     said.push(`${owner} is asking for ${money(a.amount)}${p ? ` from ${p.name}, which has ${money(a.budget_left)} left` : ""}.`);
-    if (d && d.used + a.amount <= d.cap) said.push(`Approving it would take that budget to ${Math.round(((d.used + a.amount) / d.cap) * 100)}% used.`);
-    else if (d) said.push("That's more than the budget has.");
+    if (p && after <= p.cap) said.push(`Approving it would take that budget to ${Math.round((after / p.cap) * 100)}% spent.`);
+    else if (p) said.push("That's more than the budget has.");
   } else said.push(`${owner}'s deal is worth ${money(a.amount)}. It brings money in, so it draws on no budget.`);
   if (a.amount) said.push(me.approval_limit ? `Your limit is ${money(me.approval_limit)}.` : "You don't have an approval limit.");
   if (r.place === "abroad") said.push("You're travelling abroad.");

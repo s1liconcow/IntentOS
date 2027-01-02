@@ -215,7 +215,7 @@ const runs = {
     await page.locator("#messages .about", { hasText: "Northgate Rail" }).waitFor();
     await page.fill("#say", "Who's near their budget?");
     await page.keyboard.press("Enter");
-    await page.getByText(/Search rebuild, tokens: 94%/).waitFor();
+    await page.getByText(/Search rebuild: 94%, with .* The most went on tokens/).waitFor();
     await page.fill("#say", "Make a deck about hiring in Lisbon");
     await page.keyboard.press("Enter");
     await win(page, "Artifacts").getByRole("heading", { name: "Hiring in Lisbon" }).first().waitFor();
@@ -272,13 +272,15 @@ const runs = {
     const set = async (name, n) => { await row(name).getByRole("button", { name: "Set budget" }).click(); await row(name).locator("input").fill(n); await row(name).getByRole("button", { name: "Save" }).click(); };
     await set("Finance general", "900");
     await refused(res, /budget\.not_your_own/);
-    await set("Starter kits", "11");
-    await row("Starter kits").getByText("100%").waitFor();
+    await set("Starter kits", "9000");
+    await row("Starter kits").getByText("Over budget").waitFor();
     await page.evaluate(() => { desk.story.paused = false; });
-    await page.waitForFunction(() => desk.P.messages.some((m) => /used up its tokens \(budget\.tokens\)/.test(m.text)), null, { timeout: 60_000 });
-    await set("Starter kits", "60");
+    await page.waitForFunction(() => desk.P.messages.some((m) => /can't pay for any more work \(budget\.work\)/.test(m.text)), null, { timeout: 60_000 });
+    await set("Starter kits", "40,000");
     await page.waitForFunction(() => desk.P.apps.some((a) => a.id === "app_kits"), null, { timeout: 60_000 });
-    for (const t of ["Dollars", "Memory", "Compute", "Storage"]) { await res.getByRole("tab", { name: t }).click(); await res.getByText("used of").waitFor(); }
+    for (const t of ["Approved", "Tokens", "Memory", "Compute", "Storage"]) { await res.getByRole("tab", { name: t }).click(); await res.getByRole("heading", { name: /^\$.* spent on/ }).waitFor(); if (t === "Tokens") await shot("tokens"); }
+    await res.getByRole("tab", { name: "Everything" }).click();
+    await res.getByRole("heading", { name: /^\$.* spent of \$/ }).waitFor();
     await res.getByRole("button", { name: "By team" }).click();
     await row("Engineering").locator(".name").click();
     await shot("team");

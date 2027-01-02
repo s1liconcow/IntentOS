@@ -5,14 +5,14 @@ import { MemoryObjects, ObjectStore, SavedObjects, isSlot } from "./store.js";
 import { PageNode } from "./node.js";
 import { checkChain, readSlot } from "./slot.js";
 import { ACCOUNTS, AGENTS, PEOPLE, desk } from "./seed.js";
-import { amount, isAgent, nameOf } from "./ui.js";
+import { amount, dollars, isAgent, nameOf } from "./ui.js";
 import { RULES, learn } from "./rules.js";
 import { decompress } from "./vendor/fzstd.mjs";
 
 export const BOOKS = "books/us", ORG = "org", DESK = "desk/us", TICKETS = "legacy/tickets";
 export const CELLS = [ORG, BOOKS, DESK, TICKETS];
 // A database holds the rules and the identities it was set up with, so new ones need a new database.
-const NAME = "intentos-desk-4", OLD = ["intentos-desk", "intentos-desk-keys", "intentos-desk-2", "intentos-desk-2-keys", "intentos-desk-3", "intentos-desk-3-keys"];
+const NAME = "intentos-desk-5", OLD = ["intentos-desk-4", "intentos-desk-4-keys", "intentos-desk", "intentos-desk-keys", "intentos-desk-2", "intentos-desk-2-keys", "intentos-desk-3", "intentos-desk-3-keys"];
 
 export const P = {
   person: "person_victoria",
@@ -320,7 +320,7 @@ const SAID = {
   "desk.work_run": (p, e) => (e.actor === "service_setup" ? `First worked out: ${p.said}` : `${by(e)}: ${p.note} ${p.said}`).replace(/\b(person|agent)_\w+/g, nameOf),
   "desk.record_approved": (p, e) => `${by(e)} moved ${nameOf(p.title)} to ${p.to}`, "desk.record_auto_approved": (p, e) => `Approved by rule: ${nameOf(p.title)}, at ${by(e)}'s request`,
   "desk.message_posted": (_, e) => `${by(e)} wrote a message`, "desk.channel_opened": (p, e) => (e.actor === "service_setup" ? "Channel set up" : `${by(e)} started a conversation`),
-  "desk.resource_used": (p, e) => `${by(e)} used ${amount(p.resource, p.amount)}`, "desk.cap_set": (p, e) => `${by(e)} set a budget to ${amount(p.resource, p.amount)}`,
+  "desk.resource_used": (p, e) => `${by(e)} used ${amount(p.resource, p.amount)}, for ${dollars(p.cost)}`, "desk.cap_set": (p, e) => `${by(e)} set a budget to ${dollars(p.amount)}`, "desk.price_set": (p) => `Price set for ${p.resource}`,
   "desk.artifact_made": (p, e) => (e.actor === "service_setup" ? `${p.title} set up` : `${by(e)} made ${p.title}`),
   "desk.block_edited": (p, e) => `${by(e)} ${p.content === "" ? "took out a part" : "changed a part"}`, "desk.block_suggested": (_, e) => `${by(e)} suggested a change`,
   "desk.block_settled": (p, e) => `${by(e)} ${p.accept ? "accepted" : "turned down"} ${nameOf(p.by)}'s suggestion`,

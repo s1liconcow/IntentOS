@@ -50,17 +50,22 @@ const PATHS = {
 export const icon = (name, size = 20) => svg("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linejoin": "round", "stroke-linecap": "round", "aria-hidden": "true" }, svg("path", { d: PATHS[name] ?? PATHS.box }));
 
 export const money = (minor) => (minor / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: minor % 100 ? 2 : 0 });
-/** What the platform counts, and how to say it. Budgets are kept in the smallest unit: cents, tokens, MB-hours, core-seconds and MB. */
 const round = (n) => n.toLocaleString("en-US", { maximumFractionDigits: n < 10 ? 1 : 0 });
-const tokens = (n) => (n >= 1e9 ? `${round(n / 1e9)}B` : n >= 1e6 ? `${round(n / 1e6)}M` : n >= 1e3 ? `${round(n / 1e3)}K` : `${n}`);
+const tokens = (n) => (n >= 1e9 ? `${+(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${round(n / 1e6)}M` : n >= 1e3 ? `${round(n / 1e3)}K` : `${n}`);
+/** Budgets are kept in millionths of a dollar, because a token costs a few of them. */
+export const MICRO = 1e6;
+export const dollars = (micros) => (micros > 0 && micros < 10_000 ? "under 1\u00a2" : money(micros >= 1000 * MICRO ? Math.round(micros / MICRO) * 100 : Math.round(micros / 10_000)));
+/** What draws on a budget, and how to say how much. Each is counted in its smallest unit, and `per` is the one people talk in. */
 export const RESOURCES = {
-  dollars: { name: "Dollars", unit: 100, of: "dollars", say: (n) => money(n >= 1e5 ? Math.round(n / 100) * 100 : n) },
-  tokens: { name: "Tokens", unit: 1e6, of: "million tokens", say: (n) => `${tokens(n)} tokens` },
-  memory: { name: "Memory", unit: 1024, of: "GB-hours", say: (n) => `${round(n / 1024)} GB-hours` },
-  compute: { name: "Compute", unit: 3600, of: "processor hours", say: (n) => (n < 360 ? `${n} processor seconds` : `${round(n / 3600)} processor hours`) },
-  storage: { name: "Storage", unit: 1024, of: "GB", say: (n) => `${round(n / 1024)} GB` },
+  approved: { name: "Approved", say: money },
+  tokens: { name: "Tokens", unit: 1e6, per: "a million", say: (n) => `${tokens(n)} tokens` },
+  memory: { name: "Memory", unit: 1024, per: "a GB-hour", say: (n) => `${round(n / 1024)} GB-hours` },
+  compute: { name: "Compute", unit: 3600, per: "a processor hour", say: (n) => (n < 360 ? `${n} processor seconds` : `${round(n / 3600)} processor hours`) },
+  storage: { name: "Storage", unit: 1024, per: "a GB-month", say: (n) => `${round(n / 1024)} GB-months` },
 };
 export const amount = (resource, n) => RESOURCES[resource].say(n);
+/** "$3 a million", from the price of one of the smallest units. */
+export const priced = (resource, micros) => `${((micros * RESOURCES[resource].unit) / MICRO).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumSignificantDigits: 2 })} ${RESOURCES[resource].per}`;
 /** "4,800.00" to 480000, or null. */
 export function cents(typed) {
   const t = String(typed).replace(/[$,\s]/g, "");
