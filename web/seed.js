@@ -16,17 +16,18 @@ export const PEOPLE = [
 ];
 
 const reads = ["view_app", "view_channel", "view_record", "view_project", "view_policy"];
+const code = ["commit_code", "run_code", "view_job", "view_code"];
 const works = [...reads, "post_message", "create_record", "move_record", "draft_app", "use_resource", "make_artifact", "suggest_edit"];
 const agent = (id, name, title, per_second, scope = works) => ({ id: `agent_${id}`, name, title, owner: "person_nadia", scope, per_second });
 const FLEET = [
-  agent("atlas", "Atlas", "Coordinator", 8),
-  agent("forge07", "forge-07", "Drafts apps", 6),
+  agent("atlas", "Atlas", "Coordinator", 8, [...works, "view_job"]),
+  agent("forge07", "forge-07", "Drafts apps", 6, [...works, ...code]),
   agent("warden03", "warden-03", "Checks drafts against the rules", 6),
   agent("probe21", "probe-21", "Tries to break drafts", 4),
   agent("scribe12", "scribe-12", "Notes, summaries and slides", 6, [...reads, "post_message", "use_resource", "make_artifact", "suggest_edit"]),
 ];
 // Everyone has an assistant of their own. It acts for that person, and nobody else can read what they say to each other.
-const helps = [...reads, "post_message", "auto_approve", "use_resource", "make_artifact", "suggest_edit"];
+const helps = [...reads, ...code, "create_record", "post_message", "auto_approve", "use_resource", "make_artifact", "suggest_edit"];
 export const HELPERS = [["wren", "victoria"], ["pip", "ada"], ["fern", "grace"], ["otto", "ravi"], ["juno", "mei"], ["iris", "nadia"], ["rook", "tomas"], ["dot", "lena"], ["hex", "sam"]]
   .map(([id, owner]) => ({ id: `agent_${id}`, name: id[0].toUpperCase() + id.slice(1), title: owner === "victoria" ? "Chief of staff" : "Assistant", owner: `person_${owner}`, scope: helps, per_second: 6, assists: true }));
 export const AGENTS = [...FLEET, ...HELPERS];
@@ -134,7 +135,9 @@ export function desk() {
     owner: `person_${owner}`, by: by ?? `person_${owner}`, cost_center: PEOPLE.find((p) => p.id === `person_${owner}`).cost_center,
   });
   const leave = (owner, stage, what, from, to, by) => record("app_hr", "leave", owner, stage, what, { what, from: day(from), to: day(to) }, 0, by);
-  const role = (stage, title, team, level, start) => record("app_hr", "role", "nadia", stage, title, { title, team, level, start: day(start) });
+  const role = (stage, title, team, level, start) => record("app_hr", "role", "nadia", stage, title, { title, team, level, start: day(start), location: "London · Hybrid",
+    description: `Join the ${team} team as our next ${title.toLowerCase()}. Own projects from planning through delivery and report results every quarter.`,
+    criteria: `Experience in ${team.toLowerCase()}, written communication and examples of independent delivery.`, internal: "Backfill, headcount plan B" }, 0, V);
   const deal = (owner, stage, company, contact, value, close, next, by) =>
     record("app_crm", "deal", owner, stage, company, { company, contact, value: value * 100, close: day(close), next }, value * 100, by);
   const task = (stage, what, agent, app) => record("app_fleet", "task", "nadia", stage, what, { what, agent, app }, 0, undefined, ATLAS);
@@ -144,7 +147,7 @@ export function desk() {
     leave("lena", "Asked", "Long weekend", 12, 14),
     leave("mei", "Approved", "After year-end close", 17, 27, "person_victoria"),
     role("Interviewing", "Site reliability engineer", "Engineering", "Senior", 45),
-    role("Offer", "Machine learning engineer", "Engineering", "Staff", 13),
+    role("Interviewing", "Machine learning engineer", "Engineering", "Staff", 13),
     role("Open", "Payroll analyst", "Finance", "Mid", 60),
     role("Interviewing", "Customer engineer", "Sales", "Senior", 38),
     deal("tomas", "Proposal", "Northgate Rail", "Imran Sethi", 184_000, 16, "Redlines back from their counsel"),
@@ -154,6 +157,10 @@ export function desk() {
     deal("lena", "Proposal", "Pell & Harrow", "Sofia Marchetti", 47_000, 9, "Waiting for a signature"),
     deal("tomas", "Lead", "Brightwater Energy", "Owen Pryce", 310_000, 90, "Intro through Ravi"),
     deal("lena", "Won", "Isola Hotels", "Bruno Keller", 96_000, -6, "Kickoff booked", "person_tomas"),
+    record("app_hr", "candidate", "nadia", "Applied", "Morgan Chen", { name: "Morgan Chen", role: "rec_seed005", email: "morgan@example.org", skills: "Go, Linux, incident response" }),
+    record("app_hr", "candidate", "nadia", "Screened", "Dara Liu", { name: "Dara Liu", role: "rec_seed007", email: "dara@example.org", skills: "Payroll, audit, SQL", screening: "Handled two country payroll runs." }),
+    record("app_hr", "employee", "nadia", "Preboarding", "Jonas Weil", { name: "Jonas Weil", position: "Platform engineer", start: day(10), manager: "person_grace" }),
+    record("app_hr", "performance", "nadia", "Goals", "Ada Okafor", { employee: "Ada Okafor", manager: "person_grace", due: day(30), goals: "Cut search latency below 200 ms at p99." }),
     task("Done", "Draft the incident log", "forge-07", "Incident log"),
     task("Done", "Check contract tracker against the rules", "warden-03", "Contract tracker"),
   ];

@@ -64,12 +64,12 @@ async function assistant(me, text, channel, owner) {
     const mine = all.filter((r) => r.owner === owner && r.amount > 0 && waitsOn(r));
     if (!mine.length) return say("You have no spending of your own waiting. I can only ask the rules to approve what's yours, and only up to $1,500 each.");
     const got = [];
-    for (const r of mine) got.push([r, await run(DESK, "desk.auto_approve", { record: r.id, stage: waitsOn(r).to }, { as: me, what: `Approve ${nameOf(r.title)} by rule` })]);
+    for (const r of mine) got.push([r, await run(DESK, "desk.auto_approve", { record: r.id, stage: waitsOn(r).to, revision: String(r.revision) }, { as: me, what: `Approve ${nameOf(r.title)} by rule` })]);
     const yes = got.filter(([, r]) => r.ok), no = got.filter(([, r]) => !r.ok);
     return say([yes.length && `The rules approved ${list(yes.map(([r]) => `${nameOf(r.title)} (${money(r.amount)})`))}.`, no.length && `${list(no.map(([r]) => `${nameOf(r.title)} (${money(r.amount)})`))} still ${no.length === 1 ? "needs" : "need"} a person. ${no[0][1].receipt.why}`].filter(Boolean).join(" "));
   }
   if (/need|wait|approv|pending|sign|decide|today|on my|what's up|anything/i.test(text)) {
-    const orders = P.orders.filter((o) => !o.approved_by && o.may["books.approve_po"].allow).map((o) => ({ id: o.id, title: o.vendor, amount: o.amount, owner: o.requested_by }));
+    const orders = P.orders.filter((o) => o.status === "Requested" && o.may["books.approve_po"].allow).map((o) => ({ id: o.id, title: o.vendor, amount: o.amount, owner: o.requested_by }));
     const records = P.records.filter((r) => r.may["desk.approve"].allow && waitsOn(r)).map((r) => ({ id: r.id, title: nameOf(r.title), amount: r.amount, owner: r.owner }));
     const all = [...orders, ...records].sort((a, b) => b.amount - a.amount), apps = P.apps.filter((a) => a.live_version !== a.draft_version && a.may["desk.publish_app"].allow).sort((a, b) => (b.id === APP) - (a.id === APP));
     if (!all.length && !apps.length) return say("Nothing is waiting for you.");

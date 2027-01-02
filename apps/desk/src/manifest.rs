@@ -98,15 +98,26 @@ impl Manifest {
         if m.kinds.is_empty() || m.kinds.len() > 8 || m.views.is_empty() || m.views.len() > 8 {
             return Err("an app needs 1 to 8 kinds of record and 1 to 8 views".into());
         }
-        for k in &m.kinds {
+        for (i, k) in m.kinds.iter().enumerate() {
+            if m.kinds[..i].iter().any(|prior| prior.id == k.id) { return Err("duplicate kind".into()); }
             k.check()?;
         }
         for v in &m.views {
             label("a view's title", &v.title)?;
             match &v.kind {
-                Some(k) => drop(m.kind(k)?),
+                Some(k) => {
+                    let kind = m.kind(k)?;
+                    if v.r#type == Look::Calendar && !kind.fields.iter().any(|f| f.r#type == Type::Date && !f.optional) {
+                        return Err("a calendar needs a required date".into());
+                    }
+                }
                 None if v.r#type != Look::Directory => return Err(format!("the view {} needs a kind", v.title)),
                 None => {}
+            }
+        }
+        for k in &m.kinds {
+            if !m.views.iter().any(|v| v.r#type != Look::Directory && v.kind.as_ref() == Some(&k.id)) {
+                return Err(format!("{} needs a view for its records", k.name));
             }
         }
         for l in &m.links {
@@ -127,6 +138,10 @@ impl Kind {
     fn check(&self) -> Result<(), String> {
         word("kind", &self.id)?;
         label("a kind's name", &self.name)?;
+        for (i,s) in self.stages.iter().enumerate() {
+            label("stage",s)?;
+            if s.chars().count() > 40 || self.stages[..i].contains(s) { return Err("invalid or repeated stage".into()); }
+        }
         if self.fields.is_empty() || self.fields.len() > 20 || self.stages.is_empty() || self.stages.len() > 8 {
             return Err(format!("{} needs 1 to 20 fields and 1 to 8 stages", self.name));
         }
@@ -135,6 +150,12 @@ impl Kind {
             label("a field's label", &f.label)?;
             if self.fields[..i].iter().any(|g| g.id == f.id) {
                 return Err(format!("{} has two fields called {}", self.name, f.id));
+            }
+            for (i, option) in f.options.iter().enumerate() {
+                label("a choice", option)?;
+                if f.options[..i].contains(option) {
+                    return Err(format!("{} has a repeated choice", f.label));
+                }
             }
             if (f.r#type == Type::Choice) == f.options.is_empty() {
                 return Err(format!("{} needs options if it's a choice, and none if it isn't", f.label));
@@ -165,6 +186,19 @@ impl Kind {
         // Nor can it offer a way round one.
         if let Some(s) = self.steps.iter().find(|s| !s.approve && self.steps.iter().any(|t| t.approve && t.to == s.to)) {
             return Err(format!("{} needs an approval to reach, so {} must be one too", s.to, s.label));
+        }
+        let mut reachable = vec![&self.stages[0]];
+        loop {
+            let before = reachable.len();
+            for step in &self.steps {
+                if reachable.contains(&&step.from) && !reachable.contains(&&step.to) {
+                    reachable.push(&step.to);
+                }
+            }
+            if before == reachable.len() { break; }
+        }
+        if let Some(stage) = self.stages.iter().find(|s| !reachable.contains(s)) {
+            return Err(format!("{} cannot reach {stage}", self.name));
         }
         Ok(())
     }
@@ -209,7 +243,18 @@ fn date(s: &str) -> bool {
     let b = s.as_bytes();
     let n = |r: std::ops::Range<usize>| s.get(r).and_then(|p| p.parse::<u32>().ok());
     b.len() == 10 && b[4] == b'-' && b[7] == b'-' && n(0..4).is_some()
-        && n(5..7).is_some_and(|m| (1..=12).contains(&m)) && n(8..10).is_some_and(|d| (1..=31).contains(&d))
+        && b.iter().enumerate().all(|(i,b)| i==4 || i==7 || b.is_ascii_digit())
+        && n(5..7).is_some_and(|m| {
+            let y = n(0..4).unwrap_or(0);
+            let last = match m {
+                2 if y%4==0 && (y%100!=0 || y%400==0) => 29,
+                2 => 28,
+                4|6|9|11 => 30,
+                1|3|5|7|8|10|12 => 31,
+                _ => 0,
+            };
+            n(8..10).is_some_and(|d| (1..=last).contains(&d))
+        })
 }
 
 #[cfg(test)]
@@ -240,6 +285,12 @@ mod tests {
         assert!(bad(|m| m["kinds"][0]["title"] = json!("nope")).contains("must be named"));
         assert!(bad(|m| m["accent"] = json!("red;}")).contains("accent"));
         assert!(bad(|m| m["views"][0]["kind"] = json!("nope")).contains("no kind"));
+    }
+
+    #[test]
+    fn accessible_workflows() {
+        assert!(bad(|m| m["views"][0] = json!({"type":"directory","title":"Directory"})).contains("needs a view"));
+        assert!(bad(|m| m["kinds"][0]["stages"].as_array_mut().unwrap().push(json!("Lost"))).contains("cannot reach"));
     }
 
     #[test]

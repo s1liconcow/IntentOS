@@ -33,7 +33,7 @@ const SCRIPT = [
   task(1, "Draft Starter kits", "forge-07"), task(2, "Check it against the rules", "warden-03"), task(3, "Try to break it", "probe-21"),
   ["agent_forge07", "move", { n: 1, stage: "Working" }],
   ["agent_forge07", "draft", () => latest(), 1_240_000],
-  ["agent_forge07", "say", "Draft 1 is up, with five fields and one approval. It's a description, not code, so there's nothing to deploy.", APP],
+  ["agent_forge07", "say", "Draft 1 is up, with seven fields and one approval. It's a description, not code, so there's nothing to deploy.", APP],
   ["person_grace", "say", "Can it ask when they need it by? Kits keep landing a week late."],
   ["agent_forge07", "draft", () => { const m = latest(); return m.kinds[0].fields.some((f) => f.id === "needed_by") ? m : addField(m, { id: "needed_by", label: "Needed by", type: "date" }); }, 640_000],
   ["agent_forge07", "say", "Done. Needed by is a required date in the new draft."],

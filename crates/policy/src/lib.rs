@@ -26,6 +26,7 @@ pub struct Engine {
 pub struct Session {
     pub now: i64, // seconds
     pub device_attested: bool,
+    pub has_job: bool,
     pub verified_age: i64,
     pub policy_age: i64,
     /// Where the session was started.
@@ -195,7 +196,7 @@ impl Engine {
         let r = json!({ "type": resource["type"], "id": resource["id"] });
         let action = uid(&json!({ "type": "Action", "id": action }))?;
         let context = json!({
-            "now": s.now, "device_attested": s.device_attested, "verified_age": s.verified_age, "policy_age": s.policy_age,
+            "now": s.now, "has_job": s.has_job, "device_attested": s.device_attested, "verified_age": s.verified_age, "policy_age": s.policy_age,
             "place": s.place, "recent": s.recent, "amount": s.amount, "unit": s.unit,
         });
         let context = Context::from_json_value(context, Some((&self.schema, &action)))?;
@@ -275,7 +276,7 @@ mod tests {
             json!({ "type": "PurchaseOrder", "id": "po_1",
                     "attrs": { "requested_by": { "__entity": principal(by) }, "cost_center": "platform", "amount": amount } })
         };
-        let ok = Session { now: 0, device_attested: true, verified_age: 0, policy_age: 5, place: "office".into(), recent: 0, amount: 0, unit: String::new() };
+        let ok = Session { now: 0, has_job: false, device_attested: true, verified_age: 0, policy_age: 5, place: "office".into(), recent: 0, amount: 0, unit: String::new() };
         let ask = |who, what, on: &Value, s: &Session| {
             let a = e.ask(who, what, on, s).unwrap();
             (a.allow, a.because.join(","))
@@ -321,7 +322,7 @@ mod tests {
         ]);
         let e = Engine::load(1, include_str!("../../../policy/schema.cedarschema"), include_str!("../../../policy/live.cedar"), people).unwrap();
         let s = |amount: i64, recent: i64| Session {
-            now: 0, device_attested: true, verified_age: 0, policy_age: 0, place: "datacenter".into(), recent, amount, unit: "tokens".into(),
+            now: 0, has_job: false, device_attested: true, verified_age: 0, policy_age: 0, place: "datacenter".into(), recent, amount, unit: "tokens".into(),
         };
         let meter = json!({ "cap": 100, "used": 90 });
         let project = |cc: &str| json!({ "type": "Project", "id": "proj_x", "attrs": { "cost_center": cc, "tokens": meter, "memory": meter, "compute": meter, "storage": meter } });

@@ -22,6 +22,7 @@ impl Caller {
         let mut s = Session {
             now: now / 1_000_000,
             device_attested: true,
+            has_job: false,
             verified_age: 0,
             policy_age: node.policy_age(),
             place: "datacenter".into(),
@@ -85,6 +86,7 @@ fn target<L: Logic>(
         s.unit = cmd.body[&m.unit].as_str().unwrap_or_default().into();
     }
     s.recent = recent(db, who);
+    s.has_job = cmd.body["job"].is_string();
     if let Some(c) = &spec.creates {
         let mut attrs: serde_json::Map<String, Value> = c.attrs.iter().map(|a| (a.clone(), cmd.body[a].clone())).collect();
         attrs.insert(c.by.clone(), json!({ "__entity": stack_policy::principal(org.acts_for(who).unwrap_or(who)) }));
@@ -122,6 +124,39 @@ fn could(org: &Directory, who: &str, action: &str, resource: &Value, s: &Session
     Ok(found)
 }
 
+/// A signed instruction narrows existing authority. Validate the real targets
+/// during review and signing. The worker still has to sign each command, and
+/// the app matches the exact arguments and consumes a run in that transaction.
+#[allow(clippy::too_many_arguments)]
+fn preflight<L: Logic>(
+    org: &Directory, manifest: &Manifest, cell: &str, who: &str, cmd: &Command, db: &Db, guard: &Guard, logic: &mut L, session: &Session,
+) -> Result<(), Rejection> {
+    let agent = cmd.body["agent"].as_str().unwrap_or_default();
+    let name = cmd.body["command"].as_str().unwrap_or_default();
+    let invalid = |why: &str| Rejection::new("invalid", why);
+    let mut check = |name: &str, mut body: Value| {
+        let spec = manifest.commands.get(name).filter(|c| c.body.contains_key("job") && c.action != "cancel_job")
+            .ok_or_else(|| invalid("that command cannot be scheduled"))?;
+        spec.check(&body).map_err(|e| invalid(&e))?;
+        if body.get("job").is_some() { return Err(invalid("do not chain assignments")); }
+        body["job"] = json!("job_pending");
+        let task = Command { name: name.into(), body, actor: agent.into(), on_behalf_of: Some(who.into()), id: cmd.id.clone() };
+        let mut worker = Session { place: "datacenter".into(), ..session.clone() };
+        let on = target(org, manifest, cell, agent, &task, db, guard, logic, &mut worker)?;
+        hidden(org, manifest, agent, &task, &on, &worker)?;
+        if !org.agents.get(agent).is_some_and(|(_, active)| *active) || !ask(org, agent, &spec.action, &on, &worker)?.allow {
+            return Err(Rejection::new("denied", "the agent or its owner cannot perform that task"));
+        }
+        Ok(())
+    };
+    let body = serde_json::from_str(cmd.body["args"].as_str().unwrap_or_default()).map_err(|_| invalid("invalid arguments"))?;
+    check(name, body)?;
+    if name == "desk.commit" {
+        check("desk.build", json!({"project":cmd.body["project"],"resource":"compute","amount":1,"commit":"git_pending"}))?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn command<L: Logic>(
     node: &Node, manifest: &Manifest, cell: &str, caller: &Caller, cmd: &Command, db: &Db, guard: &Guard, logic: &mut L,
@@ -132,6 +167,9 @@ pub fn command<L: Logic>(
     let action = &manifest.commands[&cmd.name].action;
     let answer = ask(&org, &who, action, &resource, &s)?;
     if answer.allow {
+        if action == "delegate" {
+            preflight(&org, manifest, cell, &who, cmd, db, guard, logic, &s)?;
+        }
         return Ok(org.engine.version);
     }
     if s.policy_age > 5 {
@@ -162,6 +200,9 @@ pub fn check<L: Logic>(
     let spec = &manifest.commands[&cmd.name];
     let broken = |e: anyhow::Error| Rejection::new("rejected", format!("policy couldn't decide: {e}"));
     let answer = ask(&org, &who, &spec.action, &resource, &s)?;
+    if answer.allow && spec.action == "delegate" {
+        preflight(&org, manifest, cell, &who, cmd, db, guard, logic, &s)?;
+    }
     let checks = org.engine.each(&who, &spec.action, &resource, &s).map_err(broken)?;
     let mut auto = Value::Null;
     if let Some(name) = &spec.auto {

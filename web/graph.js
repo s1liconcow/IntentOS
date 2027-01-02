@@ -8,7 +8,7 @@ import { openWindow, windows } from "./os.js";
 import { AGENTS, PEOPLE } from "./seed.js";
 import { ACTIONS, KINDS } from "./rules.js";
 
-const TEAM = { exec: "Chief executive", finance: "Finance", people: "People team", sales: "Sales", it: "IT" };
+const TEAM = { eng: "Engineering", exec: "Chief executive", finance: "Finance", people: "People team", sales: "Sales", it: "IT" };
 const WHO = { any: "Everyone", Person: "People", Agent: "Agents", Service: "Setup", ...TEAM };
 const whoOf = (r) => [r.principal ?? "any", ...r.teams];
 const state = { tab: "map", kind: null, focus: { type: "action", id: "approve_record" }, rule: "record.approve" };

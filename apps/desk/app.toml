@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "desk"
-tables    = ["app", "record", "project", "meter", "channel", "message", "artifact", "block"]
+tables    = ["app", "record", "project", "meter", "channel", "message", "artifact", "block", "job", "revision", "review", "listing", "prompt"]
 linger_ms = 20
 
 [objects.app]
@@ -46,18 +46,20 @@ version = { type = "integer", min = 1, max = 1_000_000 }   # publish what you lo
 
 [commands."desk.create"]
 action  = "create_record"
-creates = { kind = "rec", type = "Record", by = "owner", attrs = ["app", "cost_center", "amount"] }
+creates = { kind = "rec", type = "Record", by = "owner", attrs = ["app", "kind", "cost_center", "amount"] }
 [commands."desk.create".body]
 app         = { type = "string", min = 5, max = 40 }
 kind        = { type = "string", min = 1, max = 40 }
 cost_center = { type = "string", min = 1, max = 40 }
 amount      = { type = "integer", min = 0, max = 100_000_000_000 }
 fields      = { type = "string", min = 2, max = 8000 }
+job = { type = "string", min = 5, max = 80, optional = true }
 
 [commands."desk.move"]
 action = "move_record"
 object = "record"
 [commands."desk.move".body]
+revision = { type = "string", min = 1, max = 12, optional = true }
 record = { type = "string", min = 1, max = 80 }
 stage  = { type = "string", min = 1, max = 40 }
 
@@ -66,6 +68,7 @@ action = "approve_record"
 object = "record"
 auto   = "desk.auto_approve"
 [commands."desk.approve".body]
+revision = { type = "string", min = 1, max = 12, optional = true }
 record = { type = "string", min = 1, max = 80 }
 stage  = { type = "string", min = 1, max = 40 }
 
@@ -73,6 +76,7 @@ stage  = { type = "string", min = 1, max = 40 }
 action = "auto_approve"
 object = "record"
 [commands."desk.auto_approve".body]
+revision = { type = "string", min = 1, max = 12, optional = true }
 record = { type = "string", min = 1, max = 80 }
 stage  = { type = "string", min = 1, max = 40 }
 
@@ -102,6 +106,7 @@ person = { type = "string", min = 8, max = 80 }
 action = "post_message"
 object = "channel"
 [commands."desk.post".body]
+job = { type = "string", min = 5, max = 80, optional = true }
 channel = { type = "string", min = 1, max = 120 }
 text    = { type = "string", min = 1, max = 2000 }
 thread  = { type = "string", min = 1, max = 80, optional = true }
@@ -111,6 +116,7 @@ about   = { type = "string", min = 1, max = 80, optional = true }
 action = "make_artifact"
 object = "channel"
 [commands."desk.make_artifact".body]
+job = { type = "string", min = 5, max = 80, optional = true }
 channel = { type = "string", min = 1, max = 120 }
 kind    = { type = "string", min = 1, max = 20 }
 title   = { type = "string", min = 1, max = 100 }
@@ -147,7 +153,7 @@ suggestion = { type = "string", min = 0, max = 8000 }       # what you looked at
 
 [queries."desk.records"]
 rows   = true
-offers = ["desk.move", "desk.approve"]
+offers = ["desk.move", "desk.approve", "desk.edit", "desk.release"]
 [queries."desk.apps"]
 rows   = true
 offers = ["desk.publish_app"]
@@ -165,3 +171,106 @@ offers = ["desk.edit_block"]
 
 [limits]
 memory_mb = 64
+
+[objects.job]
+label = "internal"
+view = "view_job"
+[objects.git]
+label = "internal"
+view = "view_code"
+
+[commands."desk.delegate"]
+action = "delegate"
+object = "agent"
+[commands."desk.delegate".body]
+agent = { type = "string", min = 7, max = 80 }
+intent = { type = "string", min = 3, max = 200 }
+command = { type = "string", min = 5, max = 40 }
+args = { type = "string", min = 2, max = 24000 }
+interval = { type = "integer", min = 0, max = 604800 }
+runs = { type = "integer", min = 1, max = 90 }
+delay = { type = "integer", min = 0, max = 604800 }
+project = { type = "string", min = 6, max = 60, optional = true }
+
+[commands."desk.cancel_job"]
+action = "cancel_job"
+object = "job"
+[commands."desk.cancel_job".body]
+job = { type = "string", min = 5, max = 80 }
+
+[commands."desk.commit"]
+action = "commit_code"
+[commands."desk.commit".body]
+app = { type = "string", min = 5, max = 40 }
+branch = { type = "string", min = 1, max = 40 }
+parent = { type = "string", min = 0, max = 40 }
+version = { type = "integer", min = 0, max = 1000000 }
+message = { type = "string", min = 1, max = 200 }
+source = { type = "string", min = 1, max = 16000 }
+job = { type = "string", min = 5, max = 80, optional = true }
+
+[commands."desk.build"]
+action = "run_code"
+object = "project"
+measure = { amount = "amount", unit = "resource" }
+[commands."desk.build".body]
+project = { type = "string", min = 6, max = 60 }
+amount = { type = "integer", min = 1, max = 1 }
+resource = { type = "string", min = 7, max = 7 }
+commit = { type = "string", min = 5, max = 80 }
+job = { type = "string", min = 5, max = 80, optional = true }
+
+[commands."desk.review"]
+action = "review_code"
+object = "commit"
+[commands."desk.review".body]
+commit = { type = "string", min = 5, max = 80 }
+note = { type = "string", min = 1, max = 1000 }
+changes = { type = "integer", min = 0, max = 1 }
+
+[commands."desk.merge"]
+action = "merge_code"
+object = "commit"
+[commands."desk.merge".body]
+commit = { type = "string", min = 5, max = 80 }
+oid = { type = "string", min = 40, max = 40 }
+
+[commands."desk.edit"]
+action = "edit_record"
+object = "record"
+[commands."desk.edit".body]
+record = { type = "string", min = 5, max = 80 }
+revision = { type = "string", min = 1, max = 12 }
+fields = { type = "string", min = 2, max = 8000 }
+
+[commands."desk.release"]
+action = "release_record"
+object = "record"
+[commands."desk.release".body]
+record = { type = "string", min = 5, max = 80 }
+revision = { type = "string", min = 1, max = 12 }
+listed = { type = "integer", min = 0, max = 1 }
+
+[queries."desk.jobs"]
+rows = true
+offers = ["desk.cancel_job"]
+[queries."desk.forge"]
+rows = true
+offers = ["desk.merge", "desk.review"]
+[queries."desk.board"]
+action = "view_board"
+
+[objects.ask]
+label = "internal"
+view = "view_prompt"
+
+[commands."desk.respond"]
+action = "answer_prompt"
+object = "prompt"
+[commands."desk.respond".body]
+prompt = { type = "string", min = 5, max = 80 }
+answer = { type = "string", min = 1, max = 400 }
+
+[queries."desk.prompts"]
+rows = true
+offers = ["desk.respond"]

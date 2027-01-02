@@ -22,7 +22,8 @@ CREATE TABLE record (
   stage       TEXT    NOT NULL,
   fields      TEXT    NOT NULL CHECK (json_valid(fields)),
   approved_by TEXT    CHECK (approved_by <> owner),  -- a person, or 'policy' when a rule did it
-  made_by     TEXT    NOT NULL               -- the person or agent that wrote it
+  made_by     TEXT    NOT NULL,              -- the person or agent that wrote it
+  revision    INTEGER NOT NULL DEFAULT 1
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX record_by_app ON record (app_id, stage);
 
@@ -84,4 +85,65 @@ CREATE TABLE block (                         -- a paragraph, a slide, a row or a
   suggested_by TEXT,
   PRIMARY KEY (artifact_id, block_id),
   CHECK ((suggestion IS NULL) = (suggested_by IS NULL))
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE job (
+  job_id TEXT PRIMARY KEY REFERENCES object(object_id),
+  owner TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  intent TEXT NOT NULL,
+  command TEXT NOT NULL,
+  args TEXT NOT NULL,
+  project TEXT,
+  interval INTEGER NOT NULL,
+  remaining INTEGER NOT NULL CHECK (remaining >= 0),
+  due INTEGER NOT NULL,
+  expires INTEGER NOT NULL,
+  cancelled INTEGER NOT NULL DEFAULT 0,
+  last_result TEXT
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE revision (
+  seq INTEGER PRIMARY KEY,
+  git_id TEXT UNIQUE NOT NULL REFERENCES object(object_id),
+  app_id TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  parent TEXT NOT NULL,
+  base TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  author TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  message TEXT NOT NULL,
+  oid TEXT UNIQUE NOT NULL,
+  output TEXT,
+  failure TEXT,
+  builds INTEGER DEFAULT 0 NOT NULL,
+  blocked INTEGER DEFAULT 0 NOT NULL,
+  merged_by TEXT
+) STRICT;
+CREATE INDEX branch_commits ON revision(app_id, branch, seq);
+CREATE TABLE review (
+  seq INTEGER PRIMARY KEY,
+  git_id TEXT NOT NULL REFERENCES revision(git_id),
+  author TEXT NOT NULL,
+  note TEXT NOT NULL,
+  changes INTEGER NOT NULL
+) STRICT;
+CREATE TABLE listing (
+  record_id TEXT PRIMARY KEY REFERENCES record(record_id),
+  public_id TEXT UNIQUE NOT NULL,
+  projection TEXT NOT NULL CHECK (json_valid(projection))
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE prompt (
+  prompt_id TEXT PRIMARY KEY REFERENCES object(object_id),
+  record_id TEXT NOT NULL REFERENCES record(record_id),
+  owner TEXT NOT NULL,
+  reviewer TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  field TEXT NOT NULL,
+  brief TEXT NOT NULL,
+  answer TEXT
 ) STRICT, WITHOUT ROWID;

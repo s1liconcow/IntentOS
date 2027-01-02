@@ -9,3 +9,14 @@ lines = [
   { account = "9900", amount = "-total" },    # reserve for commitments
 ]
 example = { event = { total = 500000 }, gives = { 9100 = 500000, 9900 = -500000 } }
+
+[[rule]]
+id    = "invoice_matched.v1"
+on    = "books.invoice_matched"
+book  = "commitment"
+from  = 2026-01-01
+lines = [
+  { account = "9100", amount = "-total" },
+  { account = "9900", amount = "+total" },
+]
+example = { event = { total = 500000 }, gives = { 9100 = -500000, 9900 = 500000 } }

@@ -1,4 +1,5 @@
 // Drives the desktop's own controls in Chrome.  node tests/page.mjs [shots-dir] [name ...]   (needs playwright and serve.mjs running)
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)("playwright");
@@ -33,6 +34,151 @@ const pause = (page) => page.evaluate(() => { desk.story.paused = true; });
 const intact = async (page) => assert.deepEqual(await page.evaluate(() => desk.P.problems), []);
 
 const runs = {
+  async recurring() {
+    const { page } = await open("recurring");
+    await pause(page);
+    await app(page, "forge");
+    const w = win(page, "Forge");
+    await w.getByText("Assignments", { exact: true }).click();
+    await w.getByLabel("Destination").selectOption("chan_everyone");
+    await w.getByLabel("Message", { exact: true }).fill("Quarterly roadmap check");
+    await w.getByLabel("Repeat").selectOption("60");
+    await w.getByLabel("Runs").fill("3");
+    await w.getByText("Review schedule").click();
+    await decide(page, "Sign intent");
+    const left = (n) => page.waitForFunction((n) => desk.P.jobs[0]?.remaining === n, n, { timeout: 90000 });
+    await left(2);
+    await page.reload();
+    await up(page);
+    await pause(page);
+    await left(1);
+    await app(page, "forge");
+    await w.getByText("Assignments", { exact: true }).click();
+    await w.getByText("Cancel assignment").click();
+    await w.getByText(/Cancelled/).waitFor();
+    assert.equal(await page.evaluate(() => desk.P.messages.filter((m) => m.text === "Quarterly roadmap check" && m.author === "agent_wren").length), 2);
+    await page.getByLabel("Search chat and artifacts").click();
+    await page.getByLabel("Search accessible content").fill("Quarterly roadmap");
+    assert.equal(await page.locator("#sheet .result").count(), 2);
+    await intact(page);
+    await page.context().close();
+  },
+
+  async forge() {
+    const { page, shot } = await open("forge");
+    await pause(page);
+    await app(page, "forge");
+    const w = win(page, "Forge");
+    await w.getByText("Start a branch").click();
+    await w.getByText("Delegate commit and build").click();
+    await decide(page, "Sign intent");
+    await w.getByText("Passed · 1 build", { exact: true }).waitFor({ timeout: 75000 });
+    await w.getByText("Approval required · New → Approved").waitFor();
+    await shot("proposal");
+    await as(page, "Sam Idowu");
+    await w.getByText("Merge to main").click();
+    await decide(page, "You can do this");
+    await w.getByText("Review draft").click();
+    const requests = win(page, "Requests");
+    await requests.getByRole("button", { name: "Publish" }).click();
+    await decide(page, "You can do this");
+    await requests.getByText("New request", { exact: true }).click();
+    await requests.getByLabel("Request", { exact: true }).fill("Book induction");
+    await requests.getByLabel("Lead").selectOption("person_nadia");
+    await requests.getByLabel("Due").fill("2027-06-24");
+    await requests.getByText("Add request", { exact: true }).click();
+    await requests.getByText("Book induction", { exact: true }).waitFor();
+    await requests.getByText("New request", { exact: true }).click();
+    await requests.getByLabel("Request", { exact: true }).fill("Audit access");
+    await requests.getByLabel("Lead").selectOption("person_sam");
+    await requests.getByLabel("Due").fill("2027-06-25");
+    await requests.getByText("Delegate this record").click();
+    await requests.getByText("Review assignment").click();
+    await decide(page, "Audit access");
+    await requests.getByText("Audit access", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => desk.P.records.find((r) => r.title === "Audit access").made_by), "agent_hex");
+    await intact(page);
+    await page.context().close();
+  },
+
+  async recruiting() {
+    const { page, shot } = await open("recruiting");
+    await pause(page);
+    await as(page, "Nadia Haddad");
+    await app(page, "app_hr");
+    const w = win(page, "People");
+    await w.getByRole("tab", { name: "Hiring" }).click();
+    await w.locator(".card", { hasText: "Payroll analyst" }).getByText("List publicly").click();
+    await decide(page, "You can do this");
+    await w.getByText("Withdraw listing").waitFor();
+    await w.getByText("Export job board").click();
+    await page.locator("#sheet").getByLabel("Where to send applications").fill("jobs@example.org");
+    const file = page.waitForEvent("download");
+    await page.getByText("Download HTML").click();
+    const outside = await page.context().browser().newPage();
+    const html = await readFile(await (await file).path(), "utf8");
+    assert.doesNotMatch(html, /Backfill|rec_seed|person_nadia|morgan@example/);
+    await outside.setContent(html);
+    await outside.getByText("Apply for this position").click();
+    await outside.getByLabel("Full name").fill("River Moss");
+    await outside.getByLabel("Email").fill("river@example.org");
+    await outside.getByLabel("Skills").fill("Multinational payroll");
+    const submission = outside.waitForEvent("download");
+    await outside.getByText("Download application").click();
+    const path = await (await submission).path();
+    await page.keyboard.press("Escape");
+    await w.getByRole("tab", { name: "Candidates" }).click();
+    await w.locator("input[type=file]").setInputFiles(path);
+    await w.getByText("Add candidate", { exact: true }).click();
+    const card = w.locator(".card", { hasText: "River Moss" });
+    await card.waitFor();
+    await w.getByLabel("Search all fields").fill("River");
+    assert.equal(await w.locator(".card").count(), 1);
+    await card.getByText("Edit", { exact: true }).click();
+    await w.getByLabel("Evidence against criteria").fill("Two years running payroll");
+    await w.getByText("Save changes").click();
+    await card.getByText("Two years running payroll").waitFor();
+    await card.getByText("Shortlist").click();
+    await card.getByText("Schedule interview").waitFor();
+    await shot("shortlist");
+    await card.getByText("Edit", { exact: true }).click();
+    await w.locator("#app_hr-interviewer").selectOption("person_grace");
+    await w.locator("#app_hr-interview").fill("2027-03-10");
+    await w.locator("#app_hr-time").fill("14:00 GMT");
+    await w.locator("#app_hr-terms").fill("Private offer terms");
+    await w.getByText("Save changes").click();
+    await card.getByText("14:00 GMT").waitFor();
+    await card.getByText("Schedule interview").click();
+    await card.getByText("Recommend offer").waitFor();
+    await as(page, "Grace Lindqvist");
+    await w.getByRole("tab", { name: /Reviews/ }).click();
+    await w.getByText("River Moss", { exact: true }).waitFor();
+    assert.doesNotMatch(await w.innerText(), /Private offer terms|river@example/);
+    await w.getByLabel("Your feedback").fill("Demonstrated payroll reconciliation");
+    await w.getByText("Submit response").click();
+    await w.getByText("Demonstrated payroll reconciliation").waitFor();
+    await as(page, "Nadia Haddad");
+    await w.getByRole("tab", { name: "Candidates" }).click();
+    await card.getByText("Demonstrated payroll reconciliation").waitFor();
+    await card.getByText("Recommend offer").click();
+    await card.getByText("Approve offer").waitFor();
+    await as(page, "Victoria Hale");
+    await card.getByText("Approve offer").click();
+    await decide(page, "Private offer terms");
+    await card.getByText("Record acceptance").waitFor();
+    await as(page, "Nadia Haddad");
+    await card.getByText("Record acceptance").click();
+    await card.getByText("Start onboarding").click();
+    assert.equal(await w.locator("#app_hr-position").inputValue(), "Payroll analyst");
+    await w.locator("#app_hr-start").fill("2027-04-05");
+    await w.locator("#app_hr-manager").selectOption("person_grace");
+    await w.getByText("Add employee", { exact: true }).click();
+    await card.getByText("Confirm setup").waitFor();
+    await intact(page);
+    await outside.context().close();
+    await page.context().close();
+  },
+
   async story() {
     const { page, ms, shot } = await open("story");
     await page.waitForFunction(() => desk.story.done, null, { timeout: 70_000 });
@@ -92,6 +238,7 @@ const runs = {
     await page.locator('#dock [data-app="app_kits"]').waitFor();
     await intact(page);
     const [n, list] = await page.evaluate(async () => { const t = performance.now(); for (let i = 0; i < 10; i++) await desk.P.client.query(desk.P.who.person_victoria, "desk/us", "desk.records"); return [desk.P.records.length, Math.round((performance.now() - t) / 10)]; });
+    await page.context().close();
     return `${n} records listed in ${list} ms; opened in ${ms} ms, reload ${back} ms`;
   },
 
@@ -136,6 +283,20 @@ const runs = {
     await as(page, "Mei Tanaka");
     await orders.getByText("9100 Open commitments").waitFor();
     await shot("orders");
+    await as(page, "Ada Okafor");
+    await row.getByText("Confirm delivery").click();
+    await row.getByText("Received").waitFor();
+    await as(page, "Mei Tanaka");
+    await orders.getByLabel("Search orders").fill("Ada Okafor");
+    await orders.getByLabel("Order status").selectOption("Received");
+    await row.getByText("Match invoice").click();
+    const modal = page.locator("#sheet");
+    await modal.getByLabel("Invoice reference").fill("DC-210");
+    await modal.getByLabel("Invoice total").fill("4800");
+    await modal.getByText("Match and release commitment").click();
+    await modal.waitFor({ state: "hidden" });
+    await orders.getByLabel("Order status").selectOption("Matched");
+    await row.getByText("Matched · DC-210").waitFor();
 
     // End someone's access in the people app, and it's gone from every app.
     await as(page, "Sam Idowu");
@@ -153,6 +314,7 @@ const runs = {
     await people.locator(".lane").nth(3).waitFor();
     await shot("away");
     await intact(page);
+    await page.context().close();
   },
 
   async engine() {
@@ -193,6 +355,7 @@ const runs = {
     await pulse.locator("tr.gone", { hasText: "probe-21" }).waitFor();
     await shot("numbers");
     await intact(page);
+    await page.context().close();
     return `takeover ${outage} ms`;
   },
 
@@ -234,6 +397,7 @@ const runs = {
     await shot("thread");
     // Lena's small spend is approved by a rule, and she can't see why anyone else's was.
     await intact(page);
+    await page.context().close();
   },
 
   async policy() {
@@ -275,6 +439,7 @@ const runs = {
     await row("Engineering").locator(".name").click();
     await shot("team");
     await intact(page);
+    await page.context().close();
   },
 
   async artifacts() {
@@ -314,7 +479,17 @@ const runs = {
     await pick("art_agents");
     await w.locator(".widget .huge").first().waitFor();
     await shot("dashboard");
+    await w.locator('aside [data-key="new"]').click();
+    await w.getByLabel("Title", { exact: true }).fill("Weekly team notes");
+    await w.getByLabel("Who can work on it").selectOption("chan_everyone");
+    await w.getByText("Delegate a recurring template").click();
+    await w.getByLabel("Repeat").selectOption("604800");
+    await w.getByText("Review assignment").click();
+    await decide(page, "Sign intent");
+    await w.locator("aside button", { hasText: "Weekly team notes" }).waitFor();
+    assert.equal(await page.evaluate(() => desk.P.artifacts.find((a) => a.title === "Weekly team notes").blocks[0].by), "agent_wren");
     await intact(page);
+    await page.context().close();
   },
 
   /** A first visit: every step of the walkthrough, on a big screen and a small one. */
@@ -322,10 +497,17 @@ const runs = {
     for (const size of [{ width: 1440, height: 900 }, { width: 375, height: 760 }]) {
       const { page, shot } = await open(`tour${size.width}`, size, true);
       const card = page.locator("#tour"), title = (t) => card.getByRole("heading", { name: t }).waitFor(), next = () => card.locator('[data-key="next"]').click();
-      const fits = async () => assert.deepEqual(await page.evaluate(() => {
-        const c = document.querySelector("#tour").getBoundingClientRect(), r = document.querySelector("#ring").getBoundingClientRect();
-        return [c.left >= 0 && c.top >= 0 && c.right <= innerWidth && c.bottom <= innerHeight, r.width > 100 && r.height > 100, document.documentElement.scrollWidth <= innerWidth];
-      }), [true, true, true]);
+      const fits = async () => {
+        // Wait for the new target and the highlight transition after a session switch.
+        await page.waitForFunction(() => {
+          const r = document.querySelector("#ring").getBoundingClientRect();
+          return r.width > 100 && r.height > 100;
+        });
+        assert.deepEqual(await page.evaluate(() => {
+          const c = document.querySelector("#tour").getBoundingClientRect(), r = document.querySelector("#ring").getBoundingClientRect();
+          return [c.left >= 0 && c.top >= 0 && c.right <= innerWidth && c.bottom <= innerHeight, r.width > 100 && r.height > 100, document.documentElement.scrollWidth <= innerWidth];
+        }), [true, true, true]);
+      };
       await title("Welcome to IntentOS");
       assert.equal(await page.evaluate(() => desk.story.begun), false);
       await shot("0");
@@ -403,6 +585,7 @@ const runs = {
     await page.getByRole("button", { name: "Look around on my own" }).click();
     await win(page, "Welcome to the 52nd floor").waitFor();
     await page.waitForFunction(() => desk.story.begun);
+    await page.context().close();
   },
 
   async phone() {

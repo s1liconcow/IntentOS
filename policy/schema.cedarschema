@@ -10,7 +10,7 @@ entity PurchaseOrder = { requested_by: Person, cost_center: String, amount: Long
 
 entity App = { owner: Person };
 entity Record = {
-  app: String, owner: Person, cost_center: String, amount: Long,
+  app: String, kind?: String, owner: Person, cost_center: String, amount: Long,
   spends?: Bool,               // whether approving it draws on a budget; a deal brings money in
   budget_left?: Long,          // dollars its project has left, in minor units
   auto_total?: Long,           // what rules have already approved for its owner without a person
@@ -24,6 +24,7 @@ entity Project = { cost_center: String, tokens: Meter, memory: Meter, compute: M
 type Session = {
   now: Long,                   // seconds
   device_attested: Bool,
+  has_job: Bool,               // an assignment reference, checked by Desk inside the transaction
   verified_age: Long,          // seconds since the person last proved who they are
   policy_age: Long,            // seconds since this node confirmed its copy was current
   place: String,               // where this session was started: "office", "abroad" or "datacenter"
@@ -60,3 +61,24 @@ action view_project in [read] appliesTo { principal: [Person, Agent], resource: 
 action use_resource in [write] appliesTo { principal: [Person, Agent], resource: [Project], context: Session };
 action set_cap in [write] appliesTo { principal: [Person], resource: [Project], context: Session };
 action import in [write] appliesTo { principal: [Service], resource: [Cell], context: Session };
+
+entity Job = { owner: Person, agent: Agent };
+entity Revision = { owner: Person };
+action delegate in [write] appliesTo { principal: [Person, Agent], resource: [Agent], context: Session };
+action view_job in [read] appliesTo { principal: [Person, Agent], resource: [Job], context: Session };
+action cancel_job in [write] appliesTo { principal: [Person, Agent], resource: [Job], context: Session };
+action view_code in [read] appliesTo { principal: [Person, Agent], resource: [Revision], context: Session };
+action commit_code in [write] appliesTo { principal: [Person, Agent], resource: [Cell], context: Session };
+action run_code in [write] appliesTo { principal: [Person, Agent], resource: [Project], context: Session };
+action review_code in [write] appliesTo { principal: [Person, Agent], resource: [Revision], context: Session };
+action merge_code in [write] appliesTo { principal: [Person, Agent], resource: [Revision], context: Session };
+action edit_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action release_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
+action view_board in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action withdraw_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+action receive_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+action match_invoice in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+
+entity Prompt = { reviewer: Person, owner: Person };
+action view_prompt in [read] appliesTo { principal: [Person, Agent], resource: [Prompt], context: Session };
+action answer_prompt in [write] appliesTo { principal: [Person, Agent], resource: [Prompt], context: Session };

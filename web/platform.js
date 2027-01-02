@@ -11,13 +11,14 @@ import { decompress } from "./vendor/fzstd.mjs";
 
 export const BOOKS = "books/us", ORG = "org", DESK = "desk/us";
 export const CELLS = [ORG, BOOKS, DESK];
-const NAME = "intentos-desk-2", OLD = ["intentos-desk", "intentos-desk-keys"];
+// The org cell pins the policy and agent scopes at creation. Keep v2 intact.
+const NAME = "intentos-desk-3", OLD = ["intentos-desk", "intentos-desk-keys"];
 
 export const P = {
   person: "person_victoria",
   ready: false, boot: { total: 0, got: 0, text: "Starting" }, failed: null,
   nodes: [], store: null, objects: null, client: null, who: null,
-  apps: [], records: [], messages: [], orders: [], ledger: null, principals: [], projects: [], channels: [], artifacts: [], rules: [],
+  prompts: [], jobs: [], forge: [], board: [], apps: [], records: [], messages: [], orders: [], ledger: null, principals: [], projects: [], channels: [], artifacts: [], rules: [],
   away: new Set(), hits: {},
   slots: new Map(), commands: new Set(), objectsCount: 0, bytes: 0, problems: [],
   pending: new Map(), receipts: new Map(), refused: 0, accepted: 0, seen: { [ORG]: 0, [BOOKS]: 0, [DESK]: 0 },
@@ -151,10 +152,10 @@ export function health() {
 const READS = {
   [ORG]: { principals: "org.people", rules: "org.policies" },
   [BOOKS]: { orders: "books.orders", ledger: "books.ledger" },
-  [DESK]: { apps: "desk.apps", records: "desk.records", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
+  [DESK]: { prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", artifacts: "desk.artifacts" },
 };
 /** The lists an event can change, so that a message doesn't cause six queries. */
-const TOUCHES = [[/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
+const TOUCHES = [[/^desk\.prompt_/, ["prompts"]], [/^desk\.job_/, ["jobs"]], [/^desk\.git_/, ["forge"]], [/^desk\.record_(released|moved|approved|edited)/, ["records", "board", "projects", "prompts"]], [/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
   [/^desk\.channel/, ["channels"]], [/^desk\.record_(created|moved)/, ["records"]], [/^desk\.record/, ["records", "projects"]], [/^org\.policy/, ["rules"]], [/^org\./, ["principals"]], [/^books\./, ["orders", "ledger"]]];
 const stale = Object.fromEntries(CELLS.map((c) => [c, new Set()]));
 const READ = {
@@ -197,8 +198,9 @@ export const kindOf = (record) => appOf(record.app)?.live?.kinds.find((k) => k.i
 export const ended = (id) => P.principals.some((p) => p.id === id && p.state === "ended");
 export function actAs(person) {
   P.person = person;
-  P.records = P.orders = P.channels = P.messages = P.projects = P.artifacts = [];
+  P.prompts = P.jobs = P.forge = P.board = P.records = P.orders = P.channels = P.messages = P.projects = P.artifacts = [];
   P.ledger = null;
+  P.pending.clear();
   P.receipts.clear();
   refresh();
   changed();
@@ -215,8 +217,8 @@ const WAITING = {
 };
 /** Sends one signed command and waits until it's in the object store or refused. `place` is the window that shows the receipt. */
 export async function run(cell, name, body, { what = name, as = P.person, id = `cmd_${newId()}`, place } = {}) {
-  const t = performance.now();
-  const show = (why) => { if (place) P.pending.set(id, { what, why, place, as }); changed(); };
+  const t = performance.now(), viewer = P.person;
+  const show = (why) => { if (place && viewer === P.person) P.pending.set(id, { what, why, place, as }); changed(); };
   show("Not saved yet");
   const r = await P.client.command(session(as), cell, name, body, { id, waiting: (last) => show(`Not saved yet: ${WAITING[last.code] ?? last.message}`) });
   P.pending.delete(id);
@@ -225,7 +227,7 @@ export async function run(cell, name, body, { what = name, as = P.person, id = `
     for (const b of r.detail?.because ?? []) P.hits[b] = (P.hits[b] ?? 0) + 1;
   }
   const receipt = { ok: r.ok, what, as, cell, slot: r.slot, ms: Math.round(performance.now() - t), node: r.node?.name, why: r.ok ? null : refusal(as, r), rule: r.detail?.because?.[0] };
-  if (place) P.receipts.set(place, receipt);
+  if (place && viewer === P.person) P.receipts.set(place, receipt);
   if (!r.ok) changed();
   return { ...r, receipt };
 }
@@ -289,7 +291,17 @@ const SAID = {
   "org.session_started": (p) => `${nameOf(p.person)} signed in`, "org.person_ended": (p, e) => `${by(e)} ended ${nameOf(p.person)}'s access`,
   "org.agent_ended": (p, e) => `${by(e)} stopped ${nameOf(p.agent)}`, "books.entity_opened": () => "Books opened",
   "books.po_requested": (p, e) => `${by(e)} requested ${(p.amount / 100).toLocaleString("en-US")} USD from ${p.vendor}`,
+  "books.invoice_matched": (_, e) => `${by(e)} matched an invoice`, "books.po_received": (_, e) => `${by(e)} confirmed delivery`,
+  "books.po_withdrawn": (_, e) => `${by(e)} withdrew an order`, "books.po_declined": (_, e) => `${by(e)} declined an order`,
   "books.po_approved": (p, e) => `${by(e)} approved a purchase order`,
+  "desk.prompt_sent": (_, e) => `${by(e)} requested feedback`, "desk.prompt_answered": (_, e) => `${by(e)} supplied feedback`,
+  "desk.job_signed": (_, e) => `${by(e)} signed an assignment`, "desk.job_ran": (_, e) => `${by(e)} ran a scheduled action`,
+  "desk.job_cancelled": (_, e) => `${by(e)} stopped a schedule`,
+  "desk.git_committed": (p, e) => `${by(e)} committed ${p.oid.slice(0, 8)} on ${p.branch}`,
+  "desk.git_built": (p, e) => `${by(e)} ran ${p.oid.slice(0, 8)} · ${p.failure ? "failed" : "passed"}`,
+  "desk.git_reviewed": (_, e) => `${by(e)} reviewed a commit`, "desk.git_merged": (_, e) => `${by(e)} merged to main`,
+  "desk.record_edited": (_, e) => `${by(e)} edited a record`,
+  "desk.record_released": (p, e) => `${by(e)} ${p.projection ? "listed" : "withdrew"} a public entry`,
   "desk.app_drafted": (p, e) => `${by(e)} drafted ${p.name}, version ${p.version}`, "desk.app_published": (p, e) => `${by(e)} published ${p.name}`,
   "desk.record_created": (p, e) => `${by(e)} added ${nameOf(p.title)}`, "desk.record_moved": (p, e) => `${by(e)} moved ${nameOf(p.title)} to ${p.to}`,
   "desk.record_approved": (p, e) => `${by(e)} moved ${nameOf(p.title)} to ${p.to}`, "desk.record_auto_approved": (p, e) => `Approved by rule: ${nameOf(p.title)}, at ${by(e)}'s request`,
@@ -303,7 +315,8 @@ const SAID = {
 /** Every event the page has read, newest first. */
 export const events = () => [...P.slots.values()].sort((a, b) => b.at - a.at || b.header.slot - a.header.slot)
   .flatMap((s) => [...s.events].reverse().map((e) => ({ ...e.envelope, time: e.envelope.at, payload: e.payload, at: s.at, cell: s.header.cell, slot: s.header.slot })));
-export const say = (e) => SAID[e.type ?? e.envelope?.type]?.(e.payload, e.envelope ?? e) ?? e.type;
+export const say = (e) => e.object?.startsWith("rec_") && !P.records.some((r) => r.id === e.object)
+  ? `${by(e)} changed a private record` : SAID[e.type ?? e.envelope?.type]?.(e.payload, e.envelope ?? e) ?? e.type;
 export const sayActor = (id) => (isAgent(id) ? "agent" : id === "service_setup" ? "setup" : "person");
 
 export async function eraseAll() {

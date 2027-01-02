@@ -164,6 +164,7 @@ impl Logic for App {
             id: cmd.id.clone(),
             name: cmd.name.clone(),
             actor: cmd.actor.clone(),
+            now: stack_cell::now_micros() / 1_000_000,
             on_behalf_of: cmd.on_behalf_of.clone(),
             body: cmd.body.to_string(),
         };

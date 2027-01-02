@@ -40,10 +40,10 @@ fn str_of<'a>(v: &'a Json, key: &str) -> Result<&'a str, Rejection> {
     v[key].as_str().ok_or_else(|| no("invalid", format!("{key} is missing")))
 }
 
-const ORDER: &[&str] = &["id", "vendor", "purpose", "requested_by", "cost_center", "currency", "amount", "approved_by"];
+const ORDER: &[&str] = &["id", "vendor", "purpose", "requested_by", "cost_center", "currency", "amount", "approved_by", "status", "reason", "invoice"];
 
 fn order(id: &str) -> Result<Json, Rejection> {
-    let sql = "SELECT po_id, vendor, purpose, requested_by, cost_center, currency, amount, approved_by FROM purchase_order WHERE po_id = ?";
+    let sql = "SELECT po_id, vendor, purpose, requested_by, cost_center, currency, amount, approved_by, status, reason, invoice FROM purchase_order WHERE po_id = ?";
     rows(sql, &[text(id)], ORDER)?.pop().ok_or_else(|| no("not_found", "there's no such purchase order"))
 }
 
@@ -76,6 +76,9 @@ impl Guest for Books {
                 if body["currency"] != "USD" {
                     return Err(no("rejected", "this entity's books are in USD"));
                 }
+                if str_of(&body, "vendor")?.trim().is_empty() || str_of(&body, "purpose")?.trim().is_empty() {
+                    return Err(broken("enter the vendor and purpose"));
+                }
                 // No randomness here, so the order's ID comes from the command's.
                 let id = format!("po_{}", cmd.id.trim_start_matches("cmd_"));
                 let mut payload = body;
@@ -83,13 +86,36 @@ impl Guest for Books {
                 payload["requested_by"] = json!(cmd.actor);
                 event("books.po_requested", &id, payload)
             }
-            "books.approve_po" => {
+            "books.approve_po" | "books.decline_po" | "books.withdraw_po" | "books.receive_po" | "books.match_invoice" => {
                 let id = str_of(&body, "po")?;
                 let po = order(id)?;
-                if !po["approved_by"].is_null() {
-                    return Err(no("rejected", "this order is already approved"));
-                }
-                event("books.po_approved", id, json!({ "po": id, "currency": po["currency"], "total": po["amount"], "cost_center": po["cost_center"] }))
+                let kind = match (cmd.name.as_str(), str_of(&po,"status")?) {
+                    ("books.approve_po","Requested") => "books.po_approved",
+                    ("books.decline_po", "Requested") => {
+                        if str_of(&body, "reason")?.trim().is_empty() {
+                            return Err(broken("give the requester a reason"));
+                        }
+                        "books.po_declined"
+                    }
+                    ("books.withdraw_po","Requested") => "books.po_withdrawn",
+                    ("books.receive_po","Approved") => "books.po_received",
+                    ("books.match_invoice","Received") => {
+                        if body["amount"] != po["amount"] { return Err(broken("invoice amount differs from the approved total")); }
+                        let invoice = str_of(&body, "invoice")?.trim();
+                        if invoice.is_empty() {
+                            return Err(broken("enter the invoice reference"));
+                        }
+                        let params = [text(str_of(&po, "vendor")?), text(invoice)];
+                        let duplicate = "SELECT po_id FROM purchase_order WHERE lower(trim(vendor))=lower(trim(?)) AND lower(invoice)=lower(?)";
+                        if !rows(duplicate, &params, &["id"])?.is_empty() {
+                            return Err(broken("this invoice has already been matched"));
+                        }
+                        "books.invoice_matched"
+                    }
+                    _ => return Err(broken("this action is unavailable at the order's current stage")),
+                };
+                event(kind, id, json!({ "po": id, "currency": po["currency"], "total": po["amount"], "cost_center": po["cost_center"],
+                    "reason":body["reason"],"invoice":body["invoice"].as_str().map(str::trim) }))
             }
             _ => Err(no("invalid", "no such command")),
         }
@@ -108,11 +134,24 @@ impl Guest for Books {
             "books.po_requested" => {
                 let amount = Value::Integer(p["amount"].as_i64().ok_or("amount")?);
                 let v = [s("po"), s("vendor"), s("purpose"), s("requested_by"), s("cost_center"), s("currency"), amount];
-                tables::execute("INSERT INTO purchase_order VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", &v)?;
+                tables::execute("INSERT INTO purchase_order (po_id,vendor,purpose,requested_by,cost_center,currency,amount) VALUES (?, ?, ?, ?, ?, ?, ?)", &v)?;
             }
             "books.po_approved" => {
-                tables::execute("UPDATE purchase_order SET approved_by = ? WHERE po_id = ?", &[text(&ev.actor), s("po")])?;
+                tables::execute("UPDATE purchase_order SET status='Approved', approved_by = ? WHERE po_id = ?", &[text(&ev.actor), s("po")])?;
                 post(&ev, &p)?;
+            }
+            "books.po_declined" => {
+                tables::execute("UPDATE purchase_order SET status='Declined', reason=? WHERE po_id=?", &[s("reason"),s("po")])?;
+            }
+            "books.po_withdrawn" => {
+                tables::execute("UPDATE purchase_order SET status='Withdrawn' WHERE po_id=?", &[s("po")])?;
+            }
+            "books.po_received" => {
+                tables::execute("UPDATE purchase_order SET status='Received' WHERE po_id=?", &[s("po")])?;
+            }
+            "books.invoice_matched" => {
+                tables::execute("UPDATE purchase_order SET status='Matched', invoice=? WHERE po_id=?", &[s("invoice"),s("po")])?;
+                post(&ev,&p)?;
             }
             other => return Err(format!("unknown event {other}")),
         }
@@ -129,7 +168,7 @@ impl Guest for Books {
                 let mut names = ORDER.to_vec();
                 names.push("changed_at");
                 json!(rows(
-                    "SELECT p.po_id, p.vendor, p.purpose, p.requested_by, p.cost_center, p.currency, p.amount, p.approved_by, o.changed_at
+                    "SELECT p.po_id, p.vendor, p.purpose, p.requested_by, p.cost_center, p.currency, p.amount, p.approved_by, p.status, p.reason, p.invoice, o.changed_at
                        FROM purchase_order p JOIN object o ON o.object_id = p.po_id
                       WHERE o.deleted_at IS NULL ORDER BY o.changed_at DESC LIMIT 100",
                     &[],

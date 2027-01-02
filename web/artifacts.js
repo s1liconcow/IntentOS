@@ -3,6 +3,7 @@
 // suggest, because a rule says so, and a person accepts it or turns it down.
 import { amount, draw, el, face, icon, isAgent, money, nameOf } from "./ui.js";
 import { DESK, P, channelOf, ended, events, health, run } from "./platform.js";
+import { choose, delegate, field, schedule, workersFor } from "./jobs.js";
 import { receiptOf } from "./parts.js";
 import { origin } from "./origin.js";
 import { titleOf, showChat } from "./chat.js";
@@ -91,6 +92,7 @@ function make(w) {
 }
 
 function maker(again) {
+  const timer = schedule(), worker = choose(workersFor("make_artifact").map((a) => [a.id, a.name]));
   const title = el("input", { required: true, maxLength: 100, placeholder: "What it's about" }), kind = el("select", {}, ...Object.entries(KINDS).map(([k, n]) => el("option", { value: k }, n)));
   const where = el("select", {}, ...P.channels.filter((c) => c.kind !== "direct").map((c) => el("option", { value: c.id }, c.kind === "assistant" ? `Just me and ${titleOf(c)}` : titleOf(c))));
   const first = { doc: (t) => [`# ${t}`], slides: (t) => [`# ${t}`], sheet: () => [JSON.stringify(["Item", "Owner", "Amount"]), JSON.stringify(["", "", ""])], dashboard: () => [JSON.stringify({ show: "stat", of: "agent_changes", title: DATA.agent_changes.title })] };
@@ -98,10 +100,19 @@ function maker(again) {
     e.preventDefault();
     const t = title.value.trim();
     if (!t) return;
-    const r = await send("make_artifact", { channel: where.value, kind: kind.value, title: t, blocks: JSON.stringify(first[kind.value](t)) }, `Make ${t}`);
+    const args = { channel: where.value, kind: kind.value, title: t, blocks: JSON.stringify(first[kind.value](t)) };
+    if (e.submitter?.value === "delegate") {
+      const result = await delegate(worker.value, "Create " + t, "desk.make_artifact", args, timer.read(), "artifacts");
+      if (result?.ok) { state.making = false; again(); }
+      return;
+    }
+    const r = await send("make_artifact", args, `Make ${t}`);
     if (r.ok) openArtifact(`art_${r.id.slice(4)}`);
   } }, ...[["Title", title], ["Kind", kind], ["Who can work on it", where]].map(([n, i]) => el("label", { className: "field" }, el("span", {}, n), i)),
-  el("div", { className: "send" }, el("button", { className: "primary" }, "Make it"), el("button", { type: "button", onclick: () => { state.making = false; again(); } }, "Cancel")));
+  el("div", { className: "send" }, el("button", { className: "primary" }, "Make it"), el("button", { type: "button", onclick: () => { state.making = false; again(); } }, "Cancel")),
+    worker.options.length > 0 && el("details", { style: { "grid-column": "1 / -1" } }, el("summary", {}, "Delegate a recurring template"),
+      el("p", { className: "soft" }, "Each run creates a fresh copy. Choose a channel both you and your agent can use."),
+      el("div", { className: "form" }, field("Agent", worker), timer.fields, el("button", { value: "delegate" }, "Review assignment"))));
 }
 
 function editor(a, again) {

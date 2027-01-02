@@ -5,6 +5,7 @@ interface types {
     id: string,
     name: string,
     actor: string,
+    now: s64,                           // node time in seconds, only during decision
     on-behalf-of: option<string>,
     body: string,                       // JSON, already checked against the command's schema
   }

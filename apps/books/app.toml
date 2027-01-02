@@ -34,10 +34,37 @@ po = { type = "string", min = 1, max = 80 }
 
 [queries."books.orders"]
 rows   = true                         # each row is an object; policy decides on each one
-offers = ["books.approve_po"]         # say whether the caller could do this to each row
+offers = ["books.approve_po", "books.withdraw_po", "books.receive_po", "books.match_invoice"]         # say whether the caller could do this to each row
 
 [queries."books.ledger"]
 action = "view_ledger"
 
 [limits]
 memory_mb = 64
+
+[commands."books.withdraw_po"]
+action = "withdraw_po"
+object = "po"
+[commands."books.withdraw_po".body]
+po = { type = "string", min = 1, max = 80 }
+
+[commands."books.decline_po"]
+action = "approve_po"
+object = "po"
+[commands."books.decline_po".body]
+po = { type = "string", min = 1, max = 80 }
+reason = { type = "string", min = 1, max = 400 }
+
+[commands."books.receive_po"]
+action = "receive_po"
+object = "po"
+[commands."books.receive_po".body]
+po = { type = "string", min = 1, max = 80 }
+
+[commands."books.match_invoice"]
+action = "match_invoice"
+object = "po"
+[commands."books.match_invoice".body]
+po = { type = "string", min = 1, max = 80 }
+invoice = { type = "string", min = 1, max = 80 }
+amount  = { type = "integer", min = 1, max = 100_000_000_000 }

@@ -306,3 +306,36 @@ section.rule { background: var(--lift); border-radius: 10px; padding: 13px 16px;
   .body { padding: 14px 16px 18px; } .split { grid-template-columns: 1fr; } .tries { grid-template-columns: 1fr; } .column { flex-basis: 76vw; }
 }
 @media (prefers-reduced-motion: reduce) { .window, #ring { transition: none; } .checks li { animation: none; } }
+
+/* Repositories, assignments and record search */
+.forge, .thin { container-type: inline-size; }
+.forge .tab.current { background: var(--lift); color: var(--accent); }
+.forge summary { cursor: pointer; font-weight: 500; }
+.forge pre, #check pre { background: var(--bar); border-radius: 8px; padding: 12px; margin-top: 6px; max-height: 320px; overflow: auto; }
+.forge .card, .thin .card { overflow-wrap: anywhere; }
+.forge .build-state { color: var(--good); }
+.forge .outcome { background: var(--bar); border-radius: 7px; padding: 12px; margin: 4px 0; }
+.forge .outcome > div { display: grid; gap: 3px; padding-top: 8px; }
+.forge .outcome h4 { margin-bottom: 3px; }
+.forge .repo { display: grid; grid-template-columns: minmax(145px, 26%) 1fr; gap: 16px; }
+.repo nav { display: flex; flex-direction: column; gap: 6px; }
+.repo nav button { display: grid; gap: 3px; justify-content: stretch; text-align: left; white-space: normal; overflow-wrap: anywhere; padding-block: 10px; }
+.repo nav button[aria-pressed="true"] { background: var(--lift); border-color: var(--app); }
+.revision code { font-size: 12px; }
+.thin .search { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.search input { flex: 2 1 200px; }
+.search select { flex: 1 1 130px; }
+.thin .prose { grid-column: 1 / -1; }
+.thin textarea { font: inherit; }
+.thin .tools-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@container (max-width: 530px) {
+  .forge .repo { grid-template-columns: 1fr; }
+  .repo nav { flex-direction: row; overflow-x: auto; }
+  .repo nav button { min-width: 180px; }
+}
+#sheet .result { justify-content: flex-start; text-align: left; white-space: normal; gap: 16px; }
+#sheet .result b { flex: none; }
+#sheet input[type=search] { margin-bottom: 15px; }
+.tools-row:empty { display: none; }
+.forge summary, .thin summary { cursor: pointer; }
+.orders .acts { max-width: 165px; }

@@ -7,7 +7,11 @@ CREATE TABLE purchase_order (
   cost_center  TEXT    NOT NULL,
   currency     TEXT    NOT NULL CHECK (length(currency) = 3),
   amount       INTEGER NOT NULL CHECK (amount > 0),    -- minor units
-  approved_by  TEXT CHECK (approved_by <> requested_by) -- null until approved
+  approved_by  TEXT CHECK (approved_by <> requested_by),
+  status TEXT NOT NULL DEFAULT 'Requested' CHECK (status IN ('Requested','Withdrawn','Declined','Approved','Received','Matched')),
+  reason TEXT,
+  invoice TEXT,
+  UNIQUE (vendor, invoice)
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE account (

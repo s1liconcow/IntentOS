@@ -5,12 +5,35 @@ import { P, appOf, check, ended, run } from "./platform.js";
 import { askColleague } from "./chat.js";
 import { openRules } from "./graph.js";
 import { helperOf } from "./seed.js";
+import { publicFields } from "./public.js";
 import { KINDS } from "./rules.js";
 
+
+function assignmentDetails(body) {
+  const { source, fields, blocks, ...args } = JSON.parse(body.args);
+  // Display the code and record fields as the signer entered them.
+  return el("details", { open: true }, el("summary", {}, body.intent),
+    el("pre", {}, JSON.stringify(args, null, 2)),
+    source && el("pre", {}, source),
+    fields && el("pre", {}, JSON.stringify(JSON.parse(fields), null, 2)),
+    blocks && el("pre", {}, JSON.parse(blocks).join("\n\n")));
+}
 
 /** The facts behind the decision, in words. */
 function facts(r, ask) {
   const a = r.resource.attrs, me = whois(P.person);
+  if (r.action === "delegate") {
+    const b = ask.body;
+    const frequency = { 60: "every minute", 3600: "hourly", 86400: "daily", 604800: "weekly" }[b.interval] ?? `every ${b.interval} seconds`;
+    const start = b.delay ? `in ${b.delay / 60} min` : "now";
+    const runs = b.runs === 1 ? "once" : `${frequency} for ${b.runs} runs`;
+    const action = { "desk.post": "post the message", "desk.create": "add a record", "desk.make_artifact": "create an artifact",
+      "desk.build": "run the build", "desk.commit": "commit the code" }[b.command];
+    const build = b.project ? ` The agent will then build that commit using one compute second from ${b.project}.` : "";
+    return `${nameOf(b.agent)} will ${action} ${runs}, starting ${start}.${build} Each action will be checked again when due.`;
+  }
+  if (r.action === "merge_code") return `Fast-forward main to ${ask.body.oid.slice(0, 12)} and create an app draft. Publishing requires a separate decision.`;
+  if (r.action === "release_record") return ask.body.listed ? "These fields will be available for public export. Anyone with a copy can keep it." : "Future exports will omit this entry. Copies already shared cannot be recalled.";
   if (r.action === "publish_app") {
     const app = appOf(ask.body.app), m = app.draft, signs = m.kinds.flatMap((k) => k.steps ?? []).filter((s) => s.approve).length;
     return `${nameOf(app.drafted_by)} drafted version ${app.draft_version} for ${nameOf(app.owner)}. It has ${m.kinds.reduce((n, k) => n + k.fields.length, 0)} fields and ${signs === 1 ? "one step that needs approval" : signs ? `${signs} steps that need approval` : "no approvals"}. Publishing puts it on everyone's dock.`;
@@ -72,6 +95,10 @@ export function review({ label, cell, name, body, what, place, about }) {
       head(`Checked against ${checks.length} rules by ${got.node.name} in ${Math.round(performance.now() - t)} ms. Nothing has changed yet.`),
       el("div", { className: `verdict ${r.allow ? "good" : "bad"}` }, icon(r.allow ? "yes" : "lock", 20), el("b", {}, r.allow ? "You can do this" : stops.length ? "A rule stops you doing this" : "No rule lets you do this")),
       el("div", { className: "read" }, helper && !ended(helper) ? face(helper, "small") : face(as, "small"), el("p", {}, facts(r, { body }))),
+      name === "desk.approve" && el("details", { open: true }, el("summary", {}, "Record under review"),
+        el("pre", {}, JSON.stringify(P.records.find((x) => x.id === body.record)?.fields, null, 2))),
+      name === "desk.delegate" && assignmentDetails(body),
+      name === "desk.release" && body.listed === 1 && el("pre", {}, JSON.stringify(publicFields(P.records.find((x) => x.id === body.record)), null, 2)),
       el("div", { className: "halves" },
         el("section", {}, el("h3", {}, "The checks"), el("ul", { className: "checks" }, ...checks.map(rule))),
         el("section", {}, el("h3", {}, "Could it approve itself?"), ...automatic(r).filter(Boolean),

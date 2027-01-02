@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
+import { work } from "./work.mjs";
 import { Client, newId, newSession, sign } from "../web/client.js";
 import { MemoryObjects, ObjectStore } from "../web/store.js";
 import { KITS } from "../web/manifests.js";
@@ -101,6 +102,7 @@ async function cluster(name) {
 }
 
 const scenarios = {
+  ...work,
   async approvals(c) {
     const made = await c.order("ada");
     assert.ok(made.ok, JSON.stringify(made));
@@ -207,7 +209,7 @@ const scenarios = {
 
     // Each person sees their own part of the same records.
     const sees = async (p, app) => (await rows(p, "desk.records")).filter((r) => r.app === app).length;
-    assert.deepEqual([await sees("nadia", "app_hr"), await sees("ada", "app_hr"), await sees("tomas", "app_crm"), await sees("ada", "app_crm")], [8, 1, 7, 0]);
+    assert.deepEqual([await sees("nadia", "app_hr"), await sees("ada", "app_hr"), await sees("tomas", "app_crm"), await sees("ada", "app_crm")], [12, 1, 7, 0]);
 
     // Stopping an agent stops only that agent. When its person leaves, they all stop.
     const say = (p, text) => run(p, "desk.post", { channel: "chan_everyone", text });

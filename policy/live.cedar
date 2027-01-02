@@ -84,7 +84,7 @@ permit (principal is Person, action == Action::"view_record", resource is Record
 when { resource.app == "app_fleet" };
 
 @id("record.move") @kind("permission") @about("You move your own records along, and Sales moves any deal")
-permit (principal is Person, action == Action::"move_record", resource is Record)
+permit (principal is Person, action in [Action::"move_record", Action::"edit_record"], resource is Record)
 when { resource.owner == principal || (resource.app == "app_crm" && principal in Team::"sales") };
 
 @id("record.approve") @kind("spend") @about("A cost center's approver can approve up to their limit")
@@ -122,7 +122,7 @@ forbid (principal, action == Action::"use_resource", resource is Project)
 when { context.unit == "memory" && resource.memory.used + context.amount > resource.memory.cap };
 
 @id("budget.compute") @kind("spend") @about("Work stops when its project has used up its compute")
-forbid (principal, action == Action::"use_resource", resource is Project)
+forbid (principal, action in [Action::"use_resource", Action::"run_code"], resource is Project)
 when { context.unit == "compute" && resource.compute.used + context.amount > resource.compute.cap };
 
 @id("budget.storage") @kind("spend") @about("Work stops when its project has used up its storage")
@@ -210,10 +210,96 @@ when { context.recent >= 20 };
 forbid (principal is Agent, action in Action::"write", resource)
 unless { context.place == "datacenter" };
 
-@id("place.sign_off") @kind("place") @about("Approving, publishing, setting budgets and ending access can't be done from abroad")
-forbid (principal is Person, action in [Action::"approve_po", Action::"approve_record", Action::"publish_app", Action::"set_cap", Action::"end_person"], resource)
+@id("place.sign_off") @kind("place") @about("Approving, delegating, merging, publishing, setting budgets and ending access can't be done from abroad")
+forbid (principal is Person, action in [Action::"approve_po", Action::"approve_record", Action::"publish_app", Action::"set_cap", Action::"end_person", Action::"match_invoice", Action::"delegate", Action::"merge_code", Action::"release_record"], resource)
 when { context.place == "abroad" };
 
 @id("write.fresh_and_attested") @kind("place") @about("Changes need a known device, and a node whose rules are current")
 forbid (principal, action in Action::"write", resource)
 unless { context.device_attested && context.policy_age <= 5 };
+
+// Work orders and repositories
+@id("job.sign") @kind("agent") @about("Only the person an agent works for signs its instructions")
+permit (principal is Person, action == Action::"delegate", resource is Agent)
+when { resource.owner == principal };
+
+@id("job.owner") @kind("agent") @about("You can inspect and cancel your own instructions")
+permit (principal is Person, action in [Action::"view_job", Action::"cancel_job"], resource is Job)
+when { resource.owner == principal };
+
+@id("job.worker") @kind("agent") @about("Agents can read only their own assignments")
+permit (principal is Agent, action == Action::"view_job", resource is Job)
+when { resource.agent == principal };
+
+@id("forge.read") @kind("permission") @about("Everyone in the company can read internal code and check results")
+permit (principal, action == Action::"view_code", resource is Revision);
+
+@id("forge.branch") @kind("permission") @about("People and authorized agents can propose code on a branch")
+permit (principal, action == Action::"commit_code", resource is Cell);
+
+@id("forge.build") @kind("permission") @about("Builds use compute in your own cost center")
+permit (principal is Person, action == Action::"run_code", resource is Project)
+when { resource.cost_center == principal.cost_center && context.unit == "compute" && context.amount == 1 };
+
+@id("forge.worker") @kind("agent") @about("Agents build using their owner's compute")
+permit (principal is Agent, action == Action::"run_code", resource is Project)
+when { resource.cost_center == principal.owner.cost_center };
+
+@id("forge.review") @kind("permission") @about("Colleagues can leave a review on a change")
+permit (principal is Person, action == Action::"review_code", resource is Revision);
+
+@id("forge.merge") @kind("permission") @about("IT or the chief executive can merge a tested revision for someone else")
+permit (principal is Person, action == Action::"merge_code", resource is Revision)
+when { (principal in Team::"it" || principal in Team::"exec") && resource.owner != principal };
+
+// Personal information and public projections
+@id("hr.staff") @kind("permission") @about("Only People maintains hiring, onboarding and performance records")
+forbid (principal, action in [Action::"create_record", Action::"move_record", Action::"edit_record"], resource is Record)
+when { resource.app == "app_hr" && resource has kind && resource.kind != "leave" }
+unless { principal is Person && principal in Team::"people" };
+
+@id("hr.confidential") @kind("permission") @about("Recruiting and performance records stay with People and executive reviewers")
+forbid (principal, action in [Action::"view_record", Action::"approve_record"], resource is Record)
+when { resource.app == "app_hr" && resource has kind && resource.kind != "leave" }
+unless { principal is Person && (principal in Team::"people" || principal in Team::"exec") };
+
+@id("rooms.availability") @kind("permission") @about("Room reservations are visible company-wide")
+permit (principal is Person, action == Action::"view_record", resource is Record)
+when { resource.app == "app_rooms" };
+
+@id("incident.response") @kind("permission") @about("Engineering can see and coordinate incidents")
+permit (principal is Person, action in [Action::"view_record", Action::"edit_record", Action::"move_record"], resource is Record)
+when { resource.app == "app_incidents" && principal in Team::"eng" };
+
+@id("board.release") @kind("permission") @about("People publishes jobs and Engineering publishes service updates. Executives can publish either")
+permit (principal is Person, action == Action::"release_record", resource is Record)
+when { resource has kind && ((resource.app == "app_hr" && resource.kind == "role" && principal in Team::"people")
+    || (resource.app == "app_incidents" && resource.kind == "incident" && principal in Team::"eng")
+    || principal in Team::"exec") };
+
+@id("board.export") @kind("permission") @about("Staff can export only the approved public fields of listed records")
+permit (principal is Person, action == Action::"view_board", resource is Cell);
+
+@id("po.requester") @kind("permission") @about("Requesters can withdraw an open request or confirm delivery")
+permit (principal is Person, action in [Action::"withdraw_po", Action::"receive_po"], resource is PurchaseOrder)
+when { resource.requested_by == principal };
+
+@id("po.match") @kind("spend") @about("Finance matches someone else's received order to an invoice")
+permit (principal is Person, action == Action::"match_invoice", resource is PurchaseOrder)
+when { (principal in Team::"finance" || principal in Team::"exec") && resource.requested_by != principal };
+
+@id("agent.signed_job") @kind("agent") @about("Agent builds, commits and personal assistants creating records need a signed assignment")
+forbid (principal is Agent, action in [Action::"commit_code", Action::"run_code", Action::"create_record"], resource)
+when { !context.has_job && (action != Action::"create_record" || principal.assists) };
+
+@id("forge.triage") @kind("permission") @about("Engineering can triage and resolve issues across the company")
+permit (principal is Person, action in [Action::"edit_record", Action::"move_record"], resource is Record)
+when { resource.app == "app_fleet" && resource has kind && resource.kind == "issue" && principal in Team::"eng" };
+
+@id("people.prompt") @kind("permission") @about("Only the requester and the named reviewer see an invitation")
+permit (principal is Person, action == Action::"view_prompt", resource is Prompt)
+when { resource.reviewer == principal || resource.owner == principal };
+
+@id("people.respond") @kind("permission") @about("Only the named reviewer can submit their response")
+permit (principal is Person, action == Action::"answer_prompt", resource is Prompt)
+when { resource.reviewer == principal };

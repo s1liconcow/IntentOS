@@ -1,4 +1,5 @@
 // The windows that aren't generated apps: orders, the app store, the numbers, the engine room, the welcome.
+import { btn, choose } from "./jobs.js";
 import { cents, clock, draw, el, face, icon, money, nameOf, whois } from "./ui.js";
 import { BOOKS, CELLS, DESK, ORG, P, canPower, changed, eraseAll, events, health, power, run, say } from "./platform.js";
 import { commandButton, inspect, receiptOf, sheet } from "./parts.js";
@@ -12,6 +13,34 @@ import { openRules } from "./graph.js";
 import { openArtifact } from "./artifacts.js";
 
 // ---------- purchase orders: the one app here with its own component, for the ledger
+
+function orderActions(o) {
+  const action = (label, command, extra = {}) => commandButton({ label, may: o.may[command], cell: BOOKS, name: command,
+    body: { po: o.id, ...extra }, what: label + " · " + o.vendor + ", " + money(o.amount), place: "orders", key: command + o.id, about: o.id });
+  function collect(invoice) {
+    const ref = el("input", { required: true, maxLength: 80 });
+    const total = el("input", { required: true, inputMode: "decimal" });
+    const error = el("p", { className: "error" });
+    sheet(o.vendor, [el("p", {}, o.purpose + " · " + money(o.amount)), el("form", { className: "form", onsubmit: async (e) => {
+      e.preventDefault();
+      const amount = cents(total.value);
+      if (invoice && !amount) { error.textContent = "Enter the invoice total."; return; }
+      const args = invoice ? { invoice: ref.value, amount } : { reason: ref.value };
+      const command = invoice ? "books.match_invoice" : "books.decline_po";
+      const result = await run(BOOKS, command, { po: o.id, ...args }, { what: invoice ? "Match invoice" : "Decline order", place: "orders" });
+      if (result.ok) document.getElementById("sheet").close();
+      else error.textContent = result.receipt.why;
+    } }, el("label", { className: "field" }, invoice ? "Invoice reference" : "Reason", ref),
+    invoice && el("label", { className: "field" }, "Invoice total, USD", total),
+    el("button", { className: "primary" }, invoice ? "Match and release commitment" : "Confirm decline"), error)]);
+  }
+  return el("div", { className: "acts" },
+    o.status === "Requested" && [action("Approve", "books.approve_po"),
+      o.may["books.approve_po"].allow && btn("Decline", () => collect(false)),
+      o.may["books.withdraw_po"].allow && action("Withdraw", "books.withdraw_po")],
+    o.status === "Approved" && o.may["books.receive_po"].allow && action("Confirm delivery", "books.receive_po"),
+    o.status === "Received" && o.may["books.match_invoice"].allow && btn("Match invoice", () => collect(true)));
+}
 
 export function openOrders(fill) {
   const w = openWindow("orders", { title: "Purchase orders", glyph: "receipt", accent: "#d3a94f", wide: 1 }, (w) => {
@@ -28,18 +57,33 @@ export function openOrders(fill) {
       if (r.ok) for (const f of ["vendor", "purpose", "amount"]) get(f).value = "";
     } }, field("vendor", "Vendor"), field("purpose", "What it's for"), field("amount", "Amount, USD", { inputMode: "decimal", placeholder: "0.00" }), el("div", { className: "send" }, el("button", { className: "primary" }, "Request order"), error));
     const list = el("div", { className: "content" }), book = el("div", {});
+    let viewer = P.person;
+    const search = el("input", { type: "search", placeholder: "Vendor, invoice, requester or purpose",
+      aria: { label: "Search orders" }, oninput: () => w.update() });
+    const status = choose([["", "All statuses"], ...["Requested", "Approved", "Received", "Matched", "Withdrawn", "Declined"].map((s) => [s, s])],
+      { aria: { label: "Order status" }, onchange: () => w.update() });
+    const filters = el("div", { className: "search" }, search, status);
     w.fill = (v) => { for (const [k, x] of Object.entries(v)) get(k).value = k === "amount" ? (x / 100).toFixed(2) : k === "purpose" ? `Starter kit for ${x}` : x; get("vendor").focus(); };
     w.tools.append(el("button", { type: "button", className: "wbtn text", onclick: insideOrders }, "Look inside"));
-    return { body: el("div", { className: "body thin" }, form, list, book), update() {
+    return { body: el("div", { className: "body thin" }, form, filters, list, book), update() {
       receiptOf(w);
+      if (viewer !== P.person) {
+        viewer = P.person;
+        form.reset();
+        error.textContent = search.value = status.value = "";
+      }
+      const needle = search.value.trim().toLowerCase();
+      const orders = P.orders.filter((o) => (!status.value || o.status === status.value) &&
+        [o.vendor, o.purpose, o.invoice, nameOf(o.requested_by)].join(" ").toLowerCase().includes(needle));
       const waiting = [...P.pending.values()].filter((p) => p.place === "orders");
-      draw(list, [P.orders, waiting, P.person], () => [
+      draw(list, [orders, waiting, P.person, P.orders.length], () => [
         ...waiting.map((p) => el("p", { className: "waiting", aria: { role: "status" } }, el("b", {}, p.what), ` ${p.why}`)),
         !P.orders.length && !waiting.length && el("p", { className: "empty" }, P.ready ? `${nameOf(P.person)} can't see any orders yet. Request one above, then act as someone else to approve it.` : health()),
-        el("ul", { className: "orders" }, ...P.orders.map((o) => el("li", {},
-          el("div", {}, el("b", {}, o.vendor), el("span", { className: "soft" }, ` ${o.purpose}`), el("p", { className: "by" }, origin(o.id, o.requested_by, { what: o.vendor }), face(o.requested_by, "tiny"), nameOf(o.requested_by), o.approved_by && `, approved by ${nameOf(o.approved_by)}`)),
+        !!P.orders.length && !orders.length && el("p", { className: "empty" }, "No matching orders."),
+        el("ul", { className: "orders" }, ...orders.map((o) => el("li", {},
+          el("div", {}, el("b", {}, o.vendor), el("span", { className: "soft" }, ` ${o.purpose}`), el("p", { className: "by" }, origin(o.id, o.requested_by, { what: o.vendor }), face(o.requested_by, "tiny"), nameOf(o.requested_by), o.approved_by && `, approved by ${nameOf(o.approved_by)}`), el("small", {}, [o.status, o.reason, o.invoice].filter(Boolean).join(" · "))),
           el("strong", { className: "sum" }, money(o.amount)),
-          !o.approved_by && commandButton({ label: "Approve", may: o.may["books.approve_po"], cell: BOOKS, name: "books.approve_po", body: { po: o.id }, what: `Approve ${o.vendor}, ${money(o.amount)}`, place: "orders", key: `po-${o.id}`, about: o.id })))),
+          orderActions(o)))),
       ]);
       draw(book, [P.ledger, P.person], () => P.ledger?.postings.length > 0 && [
         el("h3", {}, "Commitment book"),
@@ -109,9 +153,10 @@ export const openEngine = () => openWindow("engine", { title: "Engine room", gly
     w.body.querySelector("#fault-loseReply").checked = !!P.store?.faults.loseReply;
     const slots = [...P.slots.values()];
     chain.textContent = !slots.length ? "Empty" : P.problems.length ? `The log is broken: ${P.problems[0]}` : `This page checked all ${slots.length} log slots itself, straight from storage, and the chain is intact.`;
-    const all = events().filter((e) => e.actor !== "service_setup");
+    const visible = new Set([P.prompts, P.records, P.jobs, P.messages, P.artifacts, P.orders, P.projects, P.forge, P.apps, P.channels].flat().map((r) => r.id));
+    const all = events().filter((e) => e.actor !== "service_setup" && (e.cell === ORG || visible.has(e.object)));
     more.hidden = all.length <= shown;
-    draw(log, [all.length, shown], () => all.slice(0, shown).map((e) => el("li", {}, el("details", {}, el("summary", {}, face(e.actor, "tiny"), el("span", {}, say(e), el("small", {}, `${clock(e.at * 1000)}, ${e.cell} slot ${e.slot}${e.for ? `, for ${nameOf(e.for)}` : ""}`))), el("pre", {}, JSON.stringify({ ...e, at: undefined }, null, 1))))));
+    draw(log, [P.person, all.map((e) => e.id), shown], () => all.slice(0, shown).map((e) => el("li", {}, el("details", {}, el("summary", {}, face(e.actor, "tiny"), el("span", {}, say(e), el("small", {}, `${clock(e.at * 1000)}, ${e.cell} slot ${e.slot}${e.for ? `, for ${nameOf(e.for)}` : ""}`))), el("pre", {}, JSON.stringify({ ...e, at: undefined }, null, 1))))));
   } };
 });
 

@@ -4,6 +4,8 @@ import { PEOPLE } from "./seed.js";
 import { THEMES, paint } from "./office.js";
 import { closeWindow, focusWindow, minimize, openWindow, showView, tidy, whenWindowsChange, windows } from "./os.js";
 import { openEngine, openOrders, openShop, openWelcome } from "./windows.js";
+import { openForge } from "./forge.js";
+import { wake } from "./jobs.js";
 import { openResources } from "./resources.js";
 import { openRules } from "./graph.js";
 import { openArtifact } from "./artifacts.js";
@@ -44,10 +46,11 @@ function dock() {
   const live = P.apps.filter((a) => a.live);
   const items = [
     ["shop", "App store", "store", "#c98ad0", openShop, P.apps.filter((a) => a.live_version !== a.draft_version).length], ["artifacts", "Artifacts", "doc", "#86b36b", () => openArtifact(), P.artifacts.reduce((n, a) => n + a.blocks.filter((b) => b.suggestion != null).length, 0)],
+    ["forge", "Forge", "git", "#86c2a6", () => openForge(), P.forge.filter((c) => c.output && !c.blocked && !c.merged_by && P.forge.find((r) => r.app === c.app && r.branch === c.branch) === c).length],
     ["pulse", "Resources", "chart", "#7fb2c9", openResources], ["rules", "Policy", "rules", "#7f9fe0", () => openRules()],
     null,
     ["orders", "Purchase orders", "receipt", "#d3a94f", () => openOrders()],
-    ...live.sort((a, b) => (a.id === APP) - (b.id === APP)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id)]),
+    ...live.sort((a, b) => (a.id === APP) - (b.id === APP)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id), a.id === "app_hr" ? P.prompts.filter((q) => !q.answer && q.reviewer === P.person).length : 0]),
     null,
     ["engine", "Engine room", "engine", "#9aa7b5", openEngine],
   ];
@@ -89,6 +92,7 @@ dress(theme);
 if (firstVisit()) startTour();
 else openWelcome();
 changed();
+setInterval(wake, 2500);
 start().then(tell).catch((e) => { P.failed = e.message; changed(); });
 
 // For tests/page.mjs.

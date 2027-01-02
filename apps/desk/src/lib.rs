@@ -4,6 +4,10 @@
 //! checks records against it and follows the steps it declares. Who may do what stays with `policy`.
 
 mod manifest;
+mod jobs;
+mod prompts;
+mod forge;
+mod workflow;
 
 wit_bindgen::generate!({ path: "../../wit", world: "app" });
 
@@ -42,8 +46,8 @@ fn str_of<'a>(v: &'a Json, key: &str) -> Result<&'a str, Rejection> {
 
 const APP: &str = "id owner drafted_by draft_version draft live_version live published_by";
 const APPS: &str = "SELECT app_id, owner, drafted_by, draft_version, draft, live_version, live, published_by FROM app";
-const RECORD: &str = "id app kind title owner cost_center amount stage fields approved_by made_by";
-const RECORDS: &str = "SELECT record_id, app_id, kind, title, owner, cost_center, amount, stage, fields, approved_by, made_by FROM record";
+const RECORD: &str = "id app kind title owner cost_center amount stage fields approved_by made_by revision listing";
+const RECORDS: &str = "SELECT record_id, app_id, kind, title, owner, cost_center, amount, stage, fields, approved_by, made_by, revision, (SELECT public_id FROM listing WHERE listing.record_id=record.record_id) FROM record";
 const CHANNEL: &str = "id name topic kind members";
 const CHANNELS: &str = "SELECT channel_id, name, topic, kind, members FROM channel";
 const PROJECT: &str = "id name cost_center app earns";
@@ -114,7 +118,7 @@ fn payer<'a>(list: &'a [Json], record: &Json) -> Option<&'a Json> {
 fn judged(records: &mut [Json]) -> Result<(), Rejection> {
     let (list, totals) = (projects()?, rows("SELECT owner, sum(amount) FROM record WHERE approved_by = 'policy' GROUP BY owner", &[], "owner total")?);
     for r in records {
-        let mut attrs = json!({ "app": r["app"], "owner": entity("Person", &r["owner"]), "cost_center": r["cost_center"], "amount": r["amount"] });
+        let mut attrs = json!({ "app": r["app"], "kind": r["kind"], "owner": entity("Person", &r["owner"]), "cost_center": r["cost_center"], "amount": r["amount"] });
         if let Some(p) = payer(&list, r).filter(|_| r["amount"] != 0) {
             let spends = p["earns"] == 0;
             attrs["spends"] = json!(spends);
@@ -153,6 +157,13 @@ fn word(s: &str) -> Result<&str, Rejection> {
     fine.then_some(s).ok_or_else(|| no("invalid", "a block's ID is lowercase letters and digits"))
 }
 
+fn event(kind: &str, object: &str, payload: Json) -> NewEvent {
+    NewEvent { kind:kind.into(),object:object.into(),effective_at:None,payload:payload.to_string() }
+}
+fn new_id(cmd: &Command, kind: &str) -> String {
+    format!("{kind}_{}", cmd.id.trim_start_matches("cmd_"))
+}
+
 impl Guest for Desk {
     fn describe(object: String) -> Result<String, Rejection> {
         let id = object.as_str();
@@ -162,6 +173,10 @@ impl Guest for Desk {
             channel(str_of(&found, "id")?)
         };
         let row = match id.split('_').next().unwrap_or_default() {
+            "agent" => return Ok(json!({"type":"Agent","id":id}).to_string()),
+            "ask" => return Ok(prompts::resource(id)?.to_string()),
+            "job" => return Ok(jobs::resource(id)?.to_string()),
+            "git" => return Ok(forge::resource(id)?.to_string()),
             "app" => app(id)?,
             "chan" => channel(id)?,
             "proj" => projects()?.into_iter().find(|p| p["id"] == id).ok_or_else(|| no("not_found", "there's no such project"))?,
@@ -177,185 +192,40 @@ impl Guest for Desk {
     }
 
     fn decide(cmd: Command) -> Result<Vec<NewEvent>, Rejection> {
-        let body: Json = serde_json::from_str(&cmd.body).map_err(broken)?;
-        let person = cmd.on_behalf_of.as_deref().unwrap_or(&cmd.actor);
-        let event = |kind: &str, object: &str, payload: Json| NewEvent {
-            kind: kind.into(),
-            object: object.into(),
-            effective_at: None,
-            payload: payload.to_string(),
-        };
-        // No randomness here, so a new object's ID comes from the command's (RUN-7).
-        let new_id = |kind: &str| format!("{kind}_{}", cmd.id.trim_start_matches("cmd_"));
-        match cmd.name.as_str() {
-            "desk.import" => {
-                let mut events = Vec::new();
-                for a in body["apps"].as_array().into_iter().flatten() {
-                    let id = str_of(a, "app")?;
-                    Manifest::parse(&a["manifest"].to_string()).map_err(|e| no("rejected", format!("{id}: {e}")))?;
-                    events.push(event("desk.app_imported", id, a.clone()));
-                }
-                let kinds = [
-                    ("projects", "desk.project_imported"), ("records", "desk.record_imported"), ("channels", "desk.channel_opened"),
-                    ("artifacts", "desk.artifact_made"), ("messages", "desk.message_imported"),
-                ];
-                for (list, kind) in kinds {
-                    for r in body[list].as_array().into_iter().flatten() {
-                        events.push(event(kind, str_of(r, "id")?, r.clone()));
-                    }
-                }
-                Ok(events)
-            }
-            "desk.draft_app" => {
-                let id = str_of(&body, "app")?;
-                let named = id.strip_prefix("app_").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
-                if !named {
-                    return Err(no("invalid", "an app's ID is app_ and then lowercase letters and digits"));
-                }
-                let m = Manifest::parse(str_of(&body, "manifest")?).map_err(broken)?;
-                let version = match app(id) {
-                    Ok(a) if a["owner"] != person => return Err(no("rejected", "that app was made for someone else")),
-                    Ok(a) => a["draft_version"].as_i64().unwrap_or(0) + 1,
-                    Err(_) => 1,
-                };
-                let manifest: Json = serde_json::from_str(str_of(&body, "manifest")?).map_err(broken)?;
-                Ok(vec![event("desk.app_drafted", id, json!({ "app": id, "name": m.name, "version": version, "owner": person, "manifest": manifest }))])
-            }
-            "desk.publish_app" => {
-                let id = str_of(&body, "app")?;
-                let a = app(id)?;
-                if a["draft_version"] != body["version"] {
-                    return Err(no("rejected", "the draft has changed since you looked at it"));
-                }
-                if a["live_version"] == a["draft_version"] {
-                    return Err(no("rejected", "this version is already published"));
-                }
-                let m = Manifest::parse(str_of(&a, "draft")?).map_err(broken)?;
-                Ok(vec![event("desk.app_published", id, json!({ "app": id, "name": m.name, "version": body["version"] }))])
-            }
-            "desk.create" => {
-                let id = str_of(&body, "app")?;
-                let m = live(id)?;
-                let kind = m.kind(str_of(&body, "kind")?).map_err(broken)?;
-                let fields: Json = serde_json::from_str(str_of(&body, "fields")?).map_err(broken)?;
-                let (title, amount) = kind.read(fields.as_object().ok_or_else(|| broken("fields must be an object"))?).map_err(broken)?;
-                // Policy judged the amount in the command, so it has to be the one that's kept.
-                if body["amount"] != amount {
-                    return Err(no("rejected", "the amount doesn't match the record"));
-                }
-                let rec = new_id("rec");
-                Ok(vec![event("desk.record_created", &rec, json!({
-                    "id": rec, "app": id, "kind": kind.id, "title": title, "owner": person, "cost_center": body["cost_center"],
-                    "amount": amount, "stage": kind.stages[0], "fields": fields }))])
-            }
-            name @ ("desk.move" | "desk.approve" | "desk.auto_approve") => {
-                let id = str_of(&body, "record")?;
-                let r = record(id)?;
-                let (from, to) = (str_of(&r, "stage")?, str_of(&body, "stage")?);
-                let approving = name != "desk.move";
-                live(str_of(&r, "app")?)?.kind(str_of(&r, "kind")?).and_then(|k| k.step(from, to, approving)).map_err(broken)?;
-                let mut p = json!({ "id": id, "app": r["app"], "title": r["title"], "from": from, "to": to });
-                let what = match name {
-                    "desk.approve" => "desk.record_approved",
-                    "desk.auto_approve" => "desk.record_auto_approved",
-                    _ => "desk.record_moved",
-                };
-                if approving {
-                    // Approved spending comes out of the project's dollars in the same transaction.
-                    let list = projects()?;
-                    if let Some(from) = payer(&list, &r).filter(|p| p["earns"] == 0 && r["amount"] != 0) {
-                        p["project"] = from["id"].clone();
-                        p["amount"] = r["amount"].clone();
-                    }
-                }
-                Ok(vec![event(what, id, p)])
-            }
-            name @ ("desk.use" | "desk.set_cap") => {
-                let id = str_of(&body, "project")?;
-                let resource = known_resource(str_of(&body, "resource")?)?;
-                if name == "desk.use" && resource == "dollars" {
-                    return Err(no("rejected", "dollars are spent by approving something, not by using them"));
-                }
-                let what = if name == "desk.use" { "desk.resource_used" } else { "desk.cap_set" };
-                Ok(vec![event(what, id, json!({ "project": id, "resource": resource, "amount": body["amount"] }))])
-            }
-            "desk.open_dm" => {
-                let other = str_of(&body, "person")?;
-                if other == person || !other.starts_with("person_") {
-                    return Err(no("invalid", "choose a colleague"));
-                }
-                let mut two = [person, other];
-                two.sort();
-                let id = format!("chan_dm{}{}", &two[0][7..], &two[1][7..]);
-                if channel(&id).is_ok() {
-                    return Err(no("rejected", "you already have that conversation"));
-                }
-                let members = json!({ "teams": [], "people": two, "agents": [] });
-                Ok(vec![event("desk.channel_opened", &id, json!({ "id": id, "name": "", "topic": "", "kind": "direct", "members": members }))])
-            }
-            "desk.post" => {
-                let id = new_id("msg");
-                if let Some(root) = body["thread"].as_str() {
-                    let found = rows("SELECT channel_id, thread_id FROM message WHERE message_id = ?", &[text(root)], "channel thread")?.pop();
-                    let found = found.ok_or_else(|| no("not_found", "there's no such message to reply to"))?;
-                    if found["channel"] != body["channel"] || !found["thread"].is_null() {
-                        return Err(no("rejected", "reply to the first message of a thread, in its own channel"));
-                    }
-                }
-                Ok(vec![event("desk.message_posted", &id, json!({ "id": id, "channel": body["channel"], "text": body["text"],
-                    "thread": body["thread"], "about": body["about"], "for": cmd.on_behalf_of }))])
-            }
-            "desk.make_artifact" => {
-                let blocks: Vec<String> = serde_json::from_str(str_of(&body, "blocks")?).map_err(broken)?;
-                let kind = str_of(&body, "kind")?;
-                if !["doc", "slides", "sheet", "dashboard"].contains(&kind) || blocks.len() > 200 {
-                    return Err(no("invalid", "an artifact is a doc, slides, a sheet or a dashboard, with at most 200 blocks"));
-                }
-                let id = new_id("art");
-                let blocks: Vec<Json> = blocks.iter().enumerate().map(|(i, t)| json!({ "id": format!("b{}", i + 1), "content": t, "by": cmd.actor, "for": cmd.on_behalf_of })).collect();
-                Ok(vec![event("desk.artifact_made", &id, json!({ "id": id, "channel": body["channel"], "kind": kind, "title": body["title"],
-                    "owner": person, "by": cmd.actor, "blocks": blocks }))])
-            }
-            name @ ("desk.edit_block" | "desk.suggest_block" | "desk.settle_block") => {
-                let (id, block) = (str_of(&body, "artifact")?, word(str_of(&body, "block")?)?);
-                let found = rows(&format!("{BLOCKS} AND block_id = ?"), &[text(id), text(block)], BLOCK)?.pop();
-                let mut p = json!({ "artifact": id, "block": block, "for": cmd.on_behalf_of });
-                if name == "desk.settle_block" {
-                    let b = found.filter(|b| b["suggestion"].is_string()).ok_or_else(|| no("rejected", "that suggestion is gone"))?;
-                    if b["suggestion"] != body["suggestion"] {
-                        return Err(no("rejected", "the suggestion has changed since you looked at it"));
-                    }
-                    p["accept"] = json!(body["accept"] == 1);
-                    p["by"] = b["suggested_by"].clone();
-                    return Ok(vec![event("desk.block_settled", id, p)]);
-                }
-                match &found {
-                    Some(b) if b["version"] != body["base"] => return Err(no("rejected", "someone changed this while you were writing")),
-                    Some(b) if b["suggestion"].is_string() => return Err(no("rejected", "there's a suggestion here to accept or turn down first")),
-                    None if body["base"] != 0 => return Err(no("rejected", "someone took this out while you were writing")),
-                    None if body["content"].as_str().unwrap_or_default().is_empty() => return Err(no("invalid", "write something first")),
-                    _ => {}
-                }
-                p["content"] = body["content"].clone();
-                p["after"] = body["after"].clone();
-                Ok(vec![event(if name == "desk.edit_block" { "desk.block_edited" } else { "desk.block_suggested" }, id, p)])
-            }
-            _ => Err(no("invalid", "no such command")),
+        let mut body: Json = serde_json::from_str(&cmd.body).map_err(broken)?;
+        let claim = jobs::claim(&cmd, &mut body)?;
+        let mut events = Self::dispatch(&cmd, body)?;
+        if let Some(first) = events.first() && let Some(invite) = prompts::invite(&cmd,first)? {
+            events.push(invite);
         }
+        if let Some(mut receipt) = claim {
+            let mut p: Json = serde_json::from_str(&receipt.payload).map_err(broken)?;
+            p["result"] = json!(events[0].object);
+            receipt.payload = p.to_string();
+            events.push(receipt);
+        }
+        Ok(events)
     }
 
     fn apply(ev: Event) -> Result<(), String> {
         let p: Json = serde_json::from_str(&ev.payload).map_err(|e| e.to_string())?;
         let s = |k: &str| p[k].as_str().map_or(Value::Null, text);
         let n = |k: &str| p[k].as_i64().map_or(Value::Null, Value::Integer);
+        if matches!(ev.kind.as_str(),"desk.record_moved" | "desk.record_approved" | "desk.record_auto_approved") {
+            tables::execute("DELETE FROM listing WHERE record_id=?",&[s("id")])?;
+        }
         match ev.kind.as_str() {
+            k if k.starts_with("desk.prompt_") => return prompts::apply(&ev,&p),
+            k if k.starts_with("desk.job_") => return jobs::apply(&ev,&p),
+            k if k.starts_with("desk.git_") => return forge::apply(&ev,&p),
+            "desk.record_edited" | "desk.record_released" => return workflow::apply(&p),
             "desk.app_imported" => {
                 let (m, live) = (text(p["manifest"].to_string()), p["published_by"].is_string());
                 let v = [s("app"), s("owner"), s("drafted_by"), n("version"), m.clone(), if live { n("version") } else { Value::Null }, if live { m } else { Value::Null }, s("published_by")];
                 tables::execute("INSERT INTO app VALUES (?, ?, ?, ?, ?, ?, ?, ?)", &v)?;
             }
             "desk.app_drafted" => {
-                let v = [s("app"), s("owner"), text(&ev.actor), n("version"), text(p["manifest"].to_string())];
+                let v = [s("app"), s("owner"), text(p["by"].as_str().unwrap_or(&ev.actor)), n("version"), text(p["manifest"].to_string())];
                 tables::execute(
                     "INSERT INTO app VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL)
                      ON CONFLICT (app_id) DO UPDATE SET drafted_by = excluded.drafted_by, draft_version = excluded.draft_version, draft = excluded.draft",
@@ -368,7 +238,7 @@ impl Guest for Desk {
             "desk.record_created" | "desk.record_imported" => {
                 let v = [s("id"), s("app"), s("kind"), s("title"), s("owner"), s("cost_center"), n("amount"), s("stage"), text(p["fields"].to_string()), s("approved_by"),
                     if p["by"].is_string() { s("by") } else { text(&ev.actor) }];
-                tables::execute("INSERT INTO record VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", &v)?;
+                tables::execute("INSERT INTO record VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", &v)?;
             }
             "desk.record_moved" => {
                 tables::execute("UPDATE record SET stage = ? WHERE record_id = ?", &[s("to"), s("id")])?;
@@ -462,9 +332,13 @@ impl Guest for Desk {
 
     fn answer(name: String, _args: String) -> Result<String, Rejection> {
         let out = match name.as_str() {
+            "desk.prompts" => prompts::list()?,
+            "desk.jobs" => jobs::list()?,
+            "desk.forge" => forge::list()?,
+            "desk.board" => workflow::board()?,
             "desk.apps" => described(rows(&format!("{APPS} ORDER BY app_id"), &[], APP)?),
             "desk.records" => {
-                let mut list = rows(&format!("{RECORDS} ORDER BY record_id LIMIT 200"), &[], RECORD)?;
+                let mut list = rows(&format!("{RECORDS} ORDER BY record_id LIMIT 1000"), &[], RECORD)?;
                 judged(&mut list)?;
                 json!(list)
             }
@@ -487,5 +361,182 @@ impl Guest for Desk {
             _ => return Err(no("not_found", "no such query")),
         };
         Ok(out.to_string())
+    }
+}
+
+impl Desk {
+    fn dispatch(cmd: &Command, body: Json) -> Result<Vec<NewEvent>, Rejection> {
+        let person = cmd.on_behalf_of.as_deref().unwrap_or(&cmd.actor);
+        let new_id = |kind: &str| new_id(cmd,kind);
+        match cmd.name.as_str() {
+            "desk.respond" => prompts::respond(&body),
+            "desk.delegate" => jobs::sign(cmd,body),
+            "desk.cancel_job" => jobs::cancel(&body),
+            "desk.commit" => forge::commit(cmd,body,person),
+            "desk.build" => forge::build(&body,person),
+            "desk.review" => forge::review(&body),
+            "desk.merge" => forge::merge(&body),
+            "desk.edit" => workflow::edit(&body),
+            "desk.release" => workflow::release(cmd,&body),
+            "desk.import" => {
+                let mut events = Vec::new();
+                for a in body["apps"].as_array().into_iter().flatten() {
+                    let id = str_of(a, "app")?;
+                    Manifest::parse(&a["manifest"].to_string()).map_err(|e| no("rejected", format!("{id}: {e}")))?;
+                    events.push(event("desk.app_imported", id, a.clone()));
+                }
+                let kinds = [
+                    ("projects", "desk.project_imported"), ("records", "desk.record_imported"), ("channels", "desk.channel_opened"),
+                    ("artifacts", "desk.artifact_made"), ("messages", "desk.message_imported"),
+                ];
+                for (list, kind) in kinds {
+                    for r in body[list].as_array().into_iter().flatten() {
+                        events.push(event(kind, str_of(r, "id")?, r.clone()));
+                    }
+                }
+                Ok(events)
+            }
+            "desk.draft_app" => {
+                let id = str_of(&body, "app")?;
+                if !rows("SELECT oid FROM revision WHERE app_id=? AND merged_by IS NOT NULL LIMIT 1", &[text(id)],"id")?.is_empty() {
+                    return Err(broken("this app is managed in Forge. Propose a branch there"));
+                }
+                let named = id.strip_prefix("app_").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+                if !named {
+                    return Err(no("invalid", "an app's ID is app_ and then lowercase letters and digits"));
+                }
+                let m = Manifest::parse(str_of(&body, "manifest")?).map_err(broken)?;
+                let version = match app(id) {
+                    Ok(a) if a["owner"] != person => return Err(no("rejected", "that app was made for someone else")),
+                    Ok(a) => a["draft_version"].as_i64().unwrap_or(0) + 1,
+                    Err(_) => 1,
+                };
+                let manifest: Json = serde_json::from_str(str_of(&body, "manifest")?).map_err(broken)?;
+                Ok(vec![event("desk.app_drafted", id, json!({ "app": id, "name": m.name, "version": version, "owner": person, "manifest": manifest }))])
+            }
+            "desk.publish_app" => {
+                let id = str_of(&body, "app")?;
+                let a = app(id)?;
+                if a["draft_version"] != body["version"] {
+                    return Err(no("rejected", "the draft has changed since you looked at it"));
+                }
+                if a["live_version"] == a["draft_version"] {
+                    return Err(no("rejected", "this version is already published"));
+                }
+                let m = Manifest::parse(str_of(&a, "draft")?).map_err(broken)?;
+                workflow::compatible(&a,&m)?;
+                Ok(vec![event("desk.app_published", id, json!({ "app": id, "name": m.name, "version": body["version"] }))])
+            }
+            "desk.create" => {
+                let id = str_of(&body, "app")?;
+                let m = live(id)?;
+                let kind = m.kind(str_of(&body, "kind")?).map_err(broken)?;
+                let fields: Json = serde_json::from_str(str_of(&body, "fields")?).map_err(broken)?;
+                let (title, amount) = kind.read(fields.as_object().ok_or_else(|| broken("fields must be an object"))?).map_err(broken)?;
+                // Policy judged the amount in the command, so it has to be the one that's kept.
+                if body["amount"] != amount {
+                    return Err(no("rejected", "the amount doesn't match the record"));
+                }
+                workflow::validate(id,&kind.id,&fields,None)?;
+                let rec = new_id("rec");
+                Ok(vec![event("desk.record_created", &rec, json!({
+                    "id": rec, "app": id, "kind": kind.id, "title": title, "owner": person, "cost_center": body["cost_center"],
+                    "amount": amount, "stage": kind.stages[0], "fields": fields }))])
+            }
+            name @ ("desk.move" | "desk.approve" | "desk.auto_approve") => {
+                let id = str_of(&body, "record")?;
+                let r = record(id)?;
+                let (from, to) = (str_of(&r, "stage")?, str_of(&body, "stage")?);
+                workflow::transition(&r,&body,to)?;
+                let approving = name != "desk.move";
+                live(str_of(&r, "app")?)?.kind(str_of(&r, "kind")?).and_then(|k| k.step(from, to, approving)).map_err(broken)?;
+                let mut p = json!({ "id": id, "app": r["app"], "title": r["title"], "from": from, "to": to });
+                let what = match name {
+                    "desk.approve" => "desk.record_approved",
+                    "desk.auto_approve" => "desk.record_auto_approved",
+                    _ => "desk.record_moved",
+                };
+                if approving {
+                    // Approved spending comes out of the project's dollars in the same transaction.
+                    let list = projects()?;
+                    if let Some(from) = payer(&list, &r).filter(|p| p["earns"] == 0 && r["amount"] != 0) {
+                        p["project"] = from["id"].clone();
+                        p["amount"] = r["amount"].clone();
+                    }
+                }
+                Ok(vec![event(what, id, p)])
+            }
+            name @ ("desk.use" | "desk.set_cap") => {
+                let id = str_of(&body, "project")?;
+                let resource = known_resource(str_of(&body, "resource")?)?;
+                if name == "desk.use" && resource == "dollars" {
+                    return Err(no("rejected", "dollars are spent by approving something, not by using them"));
+                }
+                let what = if name == "desk.use" { "desk.resource_used" } else { "desk.cap_set" };
+                Ok(vec![event(what, id, json!({ "project": id, "resource": resource, "amount": body["amount"] }))])
+            }
+            "desk.open_dm" => {
+                let other = str_of(&body, "person")?;
+                if other == person || !other.starts_with("person_") {
+                    return Err(no("invalid", "choose a colleague"));
+                }
+                let mut two = [person, other];
+                two.sort();
+                let id = format!("chan_dm{}{}", &two[0][7..], &two[1][7..]);
+                if channel(&id).is_ok() {
+                    return Err(no("rejected", "you already have that conversation"));
+                }
+                let members = json!({ "teams": [], "people": two, "agents": [] });
+                Ok(vec![event("desk.channel_opened", &id, json!({ "id": id, "name": "", "topic": "", "kind": "direct", "members": members }))])
+            }
+            "desk.post" => {
+                let id = new_id("msg");
+                if let Some(root) = body["thread"].as_str() {
+                    let found = rows("SELECT channel_id, thread_id FROM message WHERE message_id = ?", &[text(root)], "channel thread")?.pop();
+                    let found = found.ok_or_else(|| no("not_found", "there's no such message to reply to"))?;
+                    if found["channel"] != body["channel"] || !found["thread"].is_null() {
+                        return Err(no("rejected", "reply to the first message of a thread, in its own channel"));
+                    }
+                }
+                Ok(vec![event("desk.message_posted", &id, json!({ "id": id, "channel": body["channel"], "text": body["text"],
+                    "thread": body["thread"], "about": body["about"], "for": cmd.on_behalf_of }))])
+            }
+            "desk.make_artifact" => {
+                let blocks: Vec<String> = serde_json::from_str(str_of(&body, "blocks")?).map_err(broken)?;
+                let kind = str_of(&body, "kind")?;
+                if !["doc", "slides", "sheet", "dashboard"].contains(&kind) || blocks.len() > 200 {
+                    return Err(no("invalid", "an artifact is a doc, slides, a sheet or a dashboard, with at most 200 blocks"));
+                }
+                let id = new_id("art");
+                let blocks: Vec<Json> = blocks.iter().enumerate().map(|(i, t)| json!({ "id": format!("b{}", i + 1), "content": t, "by": cmd.actor, "for": cmd.on_behalf_of })).collect();
+                Ok(vec![event("desk.artifact_made", &id, json!({ "id": id, "channel": body["channel"], "kind": kind, "title": body["title"],
+                    "owner": person, "by": cmd.actor, "blocks": blocks }))])
+            }
+            name @ ("desk.edit_block" | "desk.suggest_block" | "desk.settle_block") => {
+                let (id, block) = (str_of(&body, "artifact")?, word(str_of(&body, "block")?)?);
+                let found = rows(&format!("{BLOCKS} AND block_id = ?"), &[text(id), text(block)], BLOCK)?.pop();
+                let mut p = json!({ "artifact": id, "block": block, "for": cmd.on_behalf_of });
+                if name == "desk.settle_block" {
+                    let b = found.filter(|b| b["suggestion"].is_string()).ok_or_else(|| no("rejected", "that suggestion is gone"))?;
+                    if b["suggestion"] != body["suggestion"] {
+                        return Err(no("rejected", "the suggestion has changed since you looked at it"));
+                    }
+                    p["accept"] = json!(body["accept"] == 1);
+                    p["by"] = b["suggested_by"].clone();
+                    return Ok(vec![event("desk.block_settled", id, p)]);
+                }
+                match &found {
+                    Some(b) if b["version"] != body["base"] => return Err(no("rejected", "someone changed this while you were writing")),
+                    Some(b) if b["suggestion"].is_string() => return Err(no("rejected", "there's a suggestion here to accept or turn down first")),
+                    None if body["base"] != 0 => return Err(no("rejected", "someone took this out while you were writing")),
+                    None if body["content"].as_str().unwrap_or_default().is_empty() => return Err(no("invalid", "write something first")),
+                    _ => {}
+                }
+                p["content"] = body["content"].clone();
+                p["after"] = body["after"].clone();
+                Ok(vec![event(if name == "desk.edit_block" { "desk.block_edited" } else { "desk.block_suggested" }, id, p)])
+            }
+            _ => Err(no("invalid", "no such command")),
+        }
     }
 }

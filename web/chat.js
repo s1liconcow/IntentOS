@@ -2,7 +2,7 @@
 import { $, clock, draw, el, face, icon, isAgent, money, nameOf, whois } from "./ui.js";
 import { DESK, P, appOf, changed, channelOf, ended, kindOf, run } from "./platform.js";
 import { APP, story } from "./story.js";
-import { commandButton } from "./parts.js";
+import { commandButton, sheet } from "./parts.js";
 import { openApp, steps } from "./thin.js";
 import { openArtifact } from "./artifacts.js";
 import { origin } from "./origin.js";
@@ -87,8 +87,8 @@ function attached(id) {
     return kind && box(m.icon, nameOf(it.title), el("span", { className: "soft" }, origin(id, it.made_by, { what: it.title }), ` ${m.name}. ${it.amount ? `${money(it.amount)}, ` : ""}${it.stage.toLowerCase()}${it.approved_by ? ` by ${nameOf(it.approved_by)}` : ""}`),
       ...steps(it, kind, m, "chat", true), el("button", { type: "button", className: "quiet", data: { key: `see-${id}` }, onclick: () => { stepAside(); openApp(it.app); } }, "Open"));
   }
-  if (id.startsWith("po_")) return box("receipt", it.vendor, el("span", { className: "soft" }, `${money(it.amount)}, ${it.approved_by ? `approved by ${nameOf(it.approved_by)}` : "waiting for approval"}`),
-    !it.approved_by && commandButton({ label: "Approve", may: it.may["books.approve_po"], cell: "books/us", name: "books.approve_po", body: { po: id }, what: `Approve ${it.vendor}, ${money(it.amount)}`, place: "chat", key: `chat-${id}`, about: id }));
+  if (id.startsWith("po_")) return box("receipt", it.vendor, el("span", { className: "soft" }, `${money(it.amount)}, ${it.approved_by ? `approved by ${nameOf(it.approved_by)}` : it.status}`),
+    it.status === "Requested" && commandButton({ label: "Approve", may: it.may["books.approve_po"], cell: "books/us", name: "books.approve_po", body: { po: id }, what: `Approve ${it.vendor}, ${money(it.amount)}`, place: "chat", key: `chat-${id}`, about: id }));
   if (id.startsWith("app_")) {
     const waiting = it.live_version !== it.draft_version, m = waiting ? it.draft : it.live;
     return box(m.icon, m.name, el("span", { className: "soft" }, origin(id, it.drafted_by, { what: m.name }), waiting ? ` Draft ${it.draft_version}, not published` : ` Version ${it.live_version}, in use`),
@@ -150,6 +150,7 @@ export function drawChat() {
   $("chat-topic").textContent = c ? aboutLine(c) : "";
   draw($("chat-tools"), [chat.size, story.paused, story.done, c?.id === REQUESTS], () => [
     c?.id === REQUESTS && !story.done && el("button", { type: "button", id: "pause", className: "wbtn text", data: { key: "pause" }, onclick: () => { story.paused = !story.paused; changed(); } }, story.paused ? "Resume" : "Pause"),
+    el("button", { type: "button", className: "wbtn", title: "Search chat and artifacts", aria: { label: "Search chat and artifacts" }, onclick: search }, icon("search", 16)),
     el("button", { type: "button", id: "widen", className: "wbtn", title: chat.size === "wide" ? "Make the chat smaller" : "Make the chat bigger", aria: { label: chat.size === "wide" ? "Make the chat smaller" : "Make the chat bigger" }, data: { key: "widen" }, onclick: () => setSize(chat.size === "wide" ? "side" : "wide") }, icon(chat.size === "wide" ? "shrink" : "grow", 16)),
     el("button", { type: "button", className: "wbtn", title: "Close the chat", aria: { label: "Close the chat" }, data: { key: "shut" }, onclick: hideChat }, icon("close", 16)),
   ]);
@@ -204,3 +205,23 @@ export function wireChat() {
   $("thread-back").onclick = () => showChat(chat.channel);
 }
 export { chanOf, helperOf };
+
+// Search only the lists that came through the current session's read policy.
+function search() {
+  const output = el("div", { className: "content" });
+  const input = el("input", { type: "search", placeholder: "Words, person or title", aria: { label: "Search accessible content" } });
+  input.oninput = () => {
+    const q = input.value.trim().toLowerCase();
+    const hit = (label, text, go) => el("button", { type: "button", className: "result", onclick: () => { $("sheet").close(); go(); } },
+      el("b", {}, label), el("span", {}, text.slice(0, 150)));
+    const results = [
+      ...P.artifacts.filter((a) => [a.title, ...a.blocks.map((b) => b.content)].join(" ").toLowerCase().includes(q))
+        .map((a) => hit(a.kind, a.title, () => { stepAside(); openArtifact(a.id); })),
+      ...P.messages.filter((m) => (nameOf(m.author) + " " + m.text).toLowerCase().includes(q)).reverse()
+        .map((m) => hit(nameOf(m.author), m.text, () => showChat(m.channel, m.thread ?? m.id))),
+    ];
+    output.replaceChildren(...(results.length ? results : [el("p", {}, "No matching messages or artifacts.")]));
+  };
+  sheet("Search chat and artifacts", [input, output]);
+  input.focus();
+}

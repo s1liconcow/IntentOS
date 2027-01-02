@@ -9,8 +9,10 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+rhai = { version = "1.28.1", default-features = false, features = ["std", "no_time", "no_module", "no_float", "only_i64", "no_closure", "serde", "no_custom_syntax"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.11.0"
 wit-bindgen = { version = "0.64.1", default-features = false, features = ["macros", "realloc", "std"] }
 
 [profile.release]

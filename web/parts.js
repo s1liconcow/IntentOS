@@ -5,7 +5,7 @@ import { review } from "./checks.js";
 import { RULES } from "./rules.js";
 
 // Signing something off is worth a look first. Moving a card along isn't.
-const WEIGHTY = new Set(["desk.approve", "desk.publish_app", "books.approve_po"]);
+const WEIGHTY = new Set(["desk.release", "desk.merge", "desk.approve", "desk.publish_app", "books.approve_po"]);
 /** A button for a command that policy has already judged. If it's locked, or it signs something off, the checks open first. */
 export function commandButton({ label, may, key, ...ask }) {
   const yes = may?.allow, why = may?.because?.map((b) => RULES[b] ?? b).join(". ");
