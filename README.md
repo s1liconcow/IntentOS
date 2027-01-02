@@ -10,7 +10,7 @@ For a built zip, run `python3 -m http.server 8787 --bind 127.0.0.1` in the unzip
 
 To build from source, run `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists what it needs.
 
-The company is initialized with the current Cedar policy and agent scopes. This build uses a new IndexedDB store, `intentos-desk-7`. It leaves v6 and earlier data in place. There is no automatic migration.
+The company is initialized with the current Cedar policy and agent scopes. This build starts a fresh company in `intentos-desk-8`. It leaves v7 and earlier IndexedDB stores in place. There is no automatic migration.
 
 ## Run the company rehearsal
 
@@ -21,6 +21,24 @@ See [the enterprise walkthrough](docs/enterprise.md) for the employee lifecycle,
 ## Try the workflows
 
 Start with [critical user journeys by role](CUJ.md). The walkthroughs use the demo's identity picker and include checks for actions that should be refused.
+
+### Administer the workspace
+
+1. As Victoria or Sam in the office, open the account menu and choose **Open People Directory**. In **Users**, create an account, select its department, cost center and approval limit, then use **Manage sessions → Enroll session**. Switch accounts to see the new person's apps and channels.
+2. In **Groups**, create a group and add a colleague. The creator joins first. The group gets a private channel and an address such as `group-ops@halden.test`. Members can read earlier messages. Removing a member withdraws access to the channel and its mail history when the directory change reaches the serving node.
+3. Use **Security settings** or edit a group to block email or require office sessions. A restriction on any group applies to the member across the workspace. It also applies to their delegated work. A mail block stops transport while preserving access to internal conversation history.
+4. Use **Sessions** to rotate or revoke keys and **Audit log** to inspect directory changes. Suspending someone revokes their keys and their agents' keys. Restoration requires new enrollment. Ending access also removes group memberships. Only executives can assign or manage administrator roles. Moving into an administrator role requires new keys.
+
+Sessions last 12 hours. The founding executive's office session can recover on reload after all her office keys expire. The other accounts need an administrator to enroll fresh keys. Office and travel are simulated session attributes. These keys live together in one demo browser. Use fictional data.
+
+### Handle email in chat
+
+1. Switch to Lena Brandt and open **Sales** in chat. Choose the envelope, then **Incoming email**. Enter an example or import [order.eml](docs/order.eml). Check the address and text before accepting. The node records the receipt and chat message together.
+2. Switch to Tomas Varga. Open Sales and choose **Reply by email**. Review the sender, recipient and message, then queue it. **Simulate delivery** updates the thread. **Save .eml** exports the individual message. **Outside world → Activity → Simulate reply** adds the correspondent's reply to the thread.
+3. **Add note** keeps a reply internal. For a new outbound message, use **Compose email** or **Email this message** on one of your own top-level posts in a mail-enabled channel. The external recipient sees only the text you approve. The personal address opens a private **My mail** channel on first use.
+4. In the office, Victoria or Sam can set each shared address to **Off**, **Receive only**, **Send only** or **Send and receive** in **Outside world → Mail routing**. Sales and new groups start with both directions enabled. Routing administration grants no read access by itself. Delivery and retries check current policy again.
+
+The transport simulates delivery to three approved contacts on `.test` domains. Imports support a single plain-text UTF-8 message up to 64 KB with one sender and one recipient, a 160-character subject and 2,400 characters of text. Sender headers are unverified. The importer rejects HTML and attachments. A repeated Message-ID is refused for that mailbox. In-Reply-To can reference a loaded message with the same mailbox and correspondent.
 
 ### Ship an app change
 
@@ -81,6 +99,8 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 | Path | What it does |
 |---|---|
 | `apps/desk` | Thin apps, workflows, review invitations, public fields, budgets, chat and artifacts |
+| `crates/identity/src/admin.rs`, `web/directory.js` | Accounts, group membership, restrictions and session management |
+| `apps/desk/src/mail.rs`, `web/mail.js`, `web/email.js` | Mail routing, chat messages, delivery controls and plain-text email files |
 | `apps/desk/src/forge.rs`, `web/forge.js`, `web/git.js` | Git revisions, reviews, builds, merges and bundle export |
 | `apps/desk/src/jobs.rs`, `web/jobs.js` | Signed instructions, execution receipts, worker and scheduler |
 | `web/public.js` | Standalone listings and application files |
@@ -111,6 +131,8 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 
 | Command | Covers |
 |---|---|
+| `./build.sh native && node tests/cluster.mjs directory access mailchat` | Account lifecycle, roles, key revocation, group membership, delegated access, private histories and direction checks |
+| `node tests/email.mjs && node tests/page.mjs "" directory mailchat` | Email parsing, directory administration, import, shared replies, private notes and export. Start the local server first |
 | `./build.sh native && RECEIPTS=/tmp/receipts.json node tests/cluster.mjs enterprise banking outside departments` | All 84 journeys and negative tests for signed handoffs, policy, privacy, stale bank attempts and department dependencies |
 | `node tests/page.mjs "" practice outside` | Rehearse in two browser kernels, verify the receipt download and test manual sign-off, delivery, payroll and bank reconciliation. Start `node serve.mjs` first |
 | `node tests/upload.mjs` | Offline check of the two Pages manifests and missing asset upload |
@@ -123,7 +145,7 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 
 For the service desk: a second program, apps that talk to other machines, apps that stay running between requests, single sign-on for apps that insist on a password, a seccomp filter, and reclaiming space in the volume. A change writes about 330 KB. If the power goes while the app is working, the ledger says that the outcome isn't known, and a person has to look.
 
-An always-on scheduler, a model behind the agents, live public hosting, outbound email, payment processing, automatic directory provisioning, budget periods, encryption, segments and snapshots, erasure, passkeys, hardware device checks, package signatures, planned handover and forwarding between nodes. A node replays the whole log when it starts.
+An always-on scheduler, a model behind the agents, live public hosting, SMTP or provider delivery, payment processing, SSO, MFA, SCIM provisioning, budget periods, encryption, segments and snapshots, erasure, passkeys, hardware device checks, package signatures, planned handover and forwarding between nodes. A node replays the whole log when it starts.
 
 unkernel is MIT for its JavaScript and GPL-2.0 for the kernel. Anyone you give the built page to must also be offered the kernel's source: <https://github.com/pithings/unkernel>.
 

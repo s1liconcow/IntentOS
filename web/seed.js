@@ -76,8 +76,9 @@ export const PROJECTS = [
 
 const members = (teams = [], people = [], agents = []) => ({ teams, people: people.map((p) => `person_${p}`), agents: agents.map((a) => `agent_${a}`) });
 const open = (id, name, topic) => ({ id: `chan_${id}`, name, topic, kind: "open", members: members() });
-const team = (id, name, topic, teams, people, agents) => ({ id: `chan_${id}`, name, topic, kind: "team", members: members(teams, people, agents) });
-export const dmOf = (a, b) => `chan_dm${[a, b].sort().map((p) => p.slice(7)).join("")}`;
+const team = (id, name, topic, teams, people, agents) => ({ id: `chan_${id}`, name, topic, kind: "team", members: members(teams, people, agents),
+  address: `channel-${id}@halden.test`, mail_mode: id === "sales" ? "both" : "off" });
+export const dmOf = (a, b) => `chan_dm${[a, b].sort().map((p) => p.slice(7)).join("_")}`;
 const dm = (a, b) => ({ id: dmOf(`person_${a}`, `person_${b}`), name: "", topic: "", kind: "direct", members: members([], [a, b].sort()) });
 export const chanOf = (helper) => `chan_${helper.slice(6)}`;
 export const CHANNELS = [
@@ -214,10 +215,10 @@ export function desk() {
     [215, "people", "person_nadia", "The January plan is written up. scribe-12 has two suggestions in it.", null, "art_onboarding"],
     [190, "requests", "person_ada", "The incident log draft looks right to me. I asked for it, so someone else has to publish it.", null, "app_incidents"],
     [184, "requests", "agent_atlas", "It's in the app store under Ready to publish. Sam or Victoria can do it.", 14],
-    [170, "dmravivictoria", "person_ravi", "Can I have ten minutes about the reliability role before Thursday?"],
-    [150, "dmmeivictoria", "person_mei", "The hiring sheet is ready for you. Juno added the totals, and I haven't accepted them yet.", null, "art_hiring"],
-    [95, "dmlenatomas", "person_tomas", "Is Pell & Harrow really waiting on a signature, or on us?"],
-    [90, "dmadagrace", "person_ada", "Could you look at my leave for Wadi Rum when you have a moment?"],
+    [170, "dmravi_victoria", "person_ravi", "Can I have ten minutes about the reliability role before Thursday?"],
+    [150, "dmmei_victoria", "person_mei", "The hiring sheet is ready for you. Juno added the totals, and I haven't accepted them yet.", null, "art_hiring"],
+    [95, "dmlena_tomas", "person_tomas", "Is Pell & Harrow really waiting on a signature, or on us?"],
+    [90, "dmada_grace", "person_ada", "Could you look at my leave for Wadi Rum when you have a moment?"],
   ];
   const messages = said.map(([ago, channel, author, text, reply, about], i) => ({
     id: `msg_seed${i + 1}`, channel: `chan_${channel}`, author, text, at: at(ago), for: ownerOf(author), thread: reply ? `msg_seed${reply}` : null, about: about ?? null,

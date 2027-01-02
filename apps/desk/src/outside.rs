@@ -2,17 +2,23 @@
 //! The signed request, delivery and any later reply all refer to one object.
 use super::*;
 const SELECT: &str =
-    "SELECT exchange_id,owner,sent_by,channel,endpoint,message,status,result FROM exchange";
-const FIELDS: &str = "id owner sender channel endpoint message status result";
+    "SELECT exchange_id,owner,sent_by,channel,endpoint,message,status,result,mailbox,subject,root,internet_id FROM exchange";
+const FIELDS: &str = "id owner sender channel endpoint message status result mailbox subject root internet_id";
 fn get(id: &str) -> Result<Json, Rejection> {
     one(SELECT, "exchange_id", id, FIELDS, "exchange")
 }
-fn describe(x: &Json) -> Json {
-    json!({"type":"Exchange","id":x["id"],"attrs":{"owner":entity("Person",&x["owner"]),
-        "channel":x["channel"],"endpoint":x["endpoint"]}})
+fn describe(x: &Json) -> Result<Json, Rejection> {
+    let mut r = json!({"type":"Exchange","id":x["id"],"attrs":{"owner":entity("Person",&x["owner"]),
+        "channel":x["channel"],"endpoint":x["endpoint"]}});
+    if let Some(address) = x["mailbox"].as_str() {
+        let c = one(CHANNELS, "address", address, CHANNEL, "mailbox")?;
+        r["mailbox"] = super::resource(&c);
+        r["mailbox"]["mode"] = c["mail_mode"].clone();
+    }
+    Ok(r)
 }
 pub fn resource(id: &str) -> Result<Json, Rejection> {
-    Ok(describe(&get(id)?))
+    describe(&get(id)?)
 }
 pub fn list() -> Result<Json, Rejection> {
     let mut result = rows(
@@ -21,7 +27,7 @@ pub fn list() -> Result<Json, Rejection> {
         FIELDS,
     )?;
     for x in &mut result {
-        x["resource"] = describe(x);
+        x["resource"] = describe(x)?;
     }
     Ok(json!(result))
 }
@@ -67,6 +73,10 @@ pub fn send(cmd: &Command, p: &Json, person: &str) -> Result<Vec<NewEvent>, Reje
     let channel = str_of(p, "channel")?;
     let endpoint = str_of(p, "endpoint")?;
     let message = str_of(p, "message")?.trim();
+    let is_mail = matches!(channel, "email" | "inbox");
+    if !is_mail && ["mailbox", "subject", "thread", "internet_id"].iter().any(|k| p.get(k).is_some()) {
+        return Err(broken("mail headers only apply to email"));
+    }
     if message.is_empty() {
         return Err(broken("add a message or instruction"));
     }
@@ -117,12 +127,12 @@ pub fn send(cmd: &Command, p: &Json, person: &str) -> Result<Vec<NewEvent>, Reje
     } else {
         "Awaiting the simulator"
     };
-    Ok(vec![event(
-        "desk.exchange_sent",
-        &id,
-        json!({"owner":person,"sender":cmd.actor,"channel":channel,
-        "endpoint":endpoint,"message":message,"status":status,"result":detail}),
-    )])
+    let envelope = json!({"owner":person,"sender":cmd.actor,"channel":channel,
+        "endpoint":endpoint,"message":message,"status":status,"result":detail});
+    if is_mail {
+        return mail::bridge(cmd, p, envelope);
+    }
+    Ok(vec![event("desk.exchange_sent", &id, envelope)])
 }
 
 fn delivery(channel: &str, endpoint: &str, message: &str) -> Result<String, Rejection> {
@@ -195,7 +205,7 @@ pub fn authorize(p: &Json) -> Result<Vec<NewEvent>, Rejection> {
     }
     Ok(vec![changed(id, "Queued", &result)])
 }
-pub fn reply(p: &Json) -> Result<Vec<NewEvent>, Rejection> {
+pub fn reply(cmd: &Command, p: &Json) -> Result<Vec<NewEvent>, Rejection> {
     let id = str_of(p, "exchange")?;
     let x = get(id)?;
     let channel = str_of(&x, "channel")?;
@@ -251,7 +261,11 @@ pub fn reply(p: &Json) -> Result<Vec<NewEvent>, Rejection> {
         ("Received", "archive") => ("Archived", "Closed without taking action".into()),
         _ => return Err(broken("this response does not apply to the current state")),
     };
-    Ok(vec![changed(id, status, &detail)])
+    let mut events = vec![changed(id, status, &detail)];
+    if channel == "email" && status == "Answered" {
+        events.push(mail::incoming_reply(cmd, &x, p)?);
+    }
+    Ok(events)
 }
 // A signed desk.create still passes all ordinary Cedar and workflow checks.
 // Consume the original public submission in the same transaction.
@@ -279,7 +293,7 @@ pub fn apply(ev: &Event, p: &Json) -> Result<(), String> {
     let s = |k: &str| text(p[k].as_str().unwrap_or_default());
     if ev.kind == "desk.exchange_sent" {
         tables::execute(
-            "INSERT INTO exchange VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO exchange VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             &[
                 text(&ev.object),
                 s("owner"),
@@ -289,6 +303,10 @@ pub fn apply(ev: &Event, p: &Json) -> Result<(), String> {
                 s("message"),
                 s("status"),
                 s("result"),
+                p["mailbox"].as_str().map_or(Value::Null, text),
+                p["subject"].as_str().map_or(Value::Null, text),
+                p["root"].as_str().map_or(Value::Null, text),
+                p["internet_id"].as_str().map_or(Value::Null, text),
             ],
         )?;
     } else {

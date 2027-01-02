@@ -296,6 +296,10 @@ view = "view_exchange"
 action = "exchange"
 creates = { kind = "link", type = "Exchange", by = "owner", attrs = ["channel", "endpoint"] }
 [commands."desk.exchange".body]
+mailbox = { type = "string", min = 3, max = 120, optional = true }
+subject = { type = "string", min = 1, max = 160, optional = true }
+thread = { type = "string", min = 5, max = 80, optional = true }
+internet_id = { type = "string", min = 3, max = 180, optional = true }
 channel = { type = "string", min = 2, max = 30 }
 endpoint = { type = "string", min = 1, max = 150 }
 message = { type = "string", min = 1, max = 2400 }
@@ -310,6 +314,20 @@ reply = { type = "string", min = 1, max = 1000, optional = true }
 [queries."desk.exchanges"]
 rows = true
 offers = ["desk.simulate","desk.authorize"]
+
+[commands."desk.open_group"]
+action = "configure_mail"
+[commands."desk.open_group".body]
+group = { type = "string", min = 7, max = 60 }
+
+[commands."desk.set_channel_mail"]
+action = "configure_mail"
+[commands."desk.set_channel_mail".body]
+channel = { type = "string", min = 6, max = 120 }
+mode = { type = "string", min = 2, max = 4, one_of = ["off", "in", "out", "both"] }
+
+[queries."desk.routes"]
+action = "view_routes"
 
 [commands."desk.authorize"]
 action = "authorize_exchange"

@@ -22,6 +22,8 @@ export function svg(tag, attrs = {}, ...children) {
 }
 
 const PATHS = {
+  pause: "M8 5v14M16 5v14",
+  resume: "M6 4l13 8-13 8z",
   world: "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M2 12h20M12 2c-6 5-6 15 0 20M12 2c6 5 6 15 0 20",
   search: "M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14M15 15l6 6",
   git: "M6 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6M18 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6M6 9v6M18 9v1q0 3-6 3t-6 3",
@@ -37,6 +39,7 @@ const PATHS = {
   store: "M4 9l1.500-5h13L20 9M4 9v11h16V9M4 9c0 3 4 3 4 0 0 3 4 3 4 0 0 3 4 3 4 0 0 3 4 3 4 0M10 20v-5h4v5",
   engine: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01M12 8h5M12 16h5",
   chat: "M4 5h16v11H11l-5 4v-4H4z",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   key: "M8 15a4 4 0 110-8 4 4 0 010 8zM12 11h9M17 11v3M20 11v2",
   lock: "M6 11h12v9H6zM9 11V8a3 3 0 016 0v3",
   rules: "M5 6a2 2 0 100-4 2 2 0 000 4zM5 14a2 2 0 100-4 2 2 0 000 4zM5 22a2 2 0 100-4 2 2 0 000 4zM19 10a2 2 0 100-4 2 2 0 000 4zM19 18a2 2 0 100-4 2 2 0 000 4zM7 4l10 4M7 12l10-4M7 12l10 4M7 20l10-4",
@@ -84,7 +87,7 @@ export const clock = (micros) => new Date(micros / 1000).toLocaleTimeString("en-
 const known = new Map([...PEOPLE, ...AGENTS].map((p) => [p.id, p]));
 // Keep the original enrollment fixtures immutable for fresh clusters.
 export function syncDirectory(rows) {
-  for (const p of rows) if (p.id.startsWith("person_")) known.set(p.id, p);
+  for (const p of rows) known.set(p.id, p);
   return rows;
 }
 export const whois = (id) => known.get(id);

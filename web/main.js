@@ -1,6 +1,5 @@
 import { $, draw, el, face, icon, nameOf, whois } from "./ui.js";
-import { practice, P, actAs, changed, ended, health, onChange, start, travel } from "./platform.js";
-import { PEOPLE } from "./seed.js";
+import { practice, P, actAs, browserAccounts, changed, hasDevice, hasSession, health, onChange, onIdentityChange, start, statusOf, travel } from "./platform.js";
 import { THEMES, paint } from "./office.js";
 import { closeWindow, focusWindow, here, minimize, openWindow, room, showView, tidy, whenEntering, whenWindowsChange, windows } from "./os.js";
 import { SPACES, openBuilding, spaceNow, spaceOf, visit, waitingAt } from "./spaces.js";
@@ -37,8 +36,27 @@ function top() {
   const h = health();
   draw($("health"), [h, P.ready], () => [el("span", { className: `dot ${!P.ready ? "wait" : h === "All systems normal" ? "good" : "bad"}` }), el("span", {}, h)]);
   const away = P.away.has(P.person);
-  draw($("me"), [P.person, away], () => [face(P.person, "small"), el("span", {}, el("small", {}, away ? "Travelling, acting as" : "Acting as"), nameOf(P.person))]);
-  draw($("people"), [P.person, away, P.principals.map((p) => [p.state, p.title])], () => [el("div", { className: "where" }, el("p", { className: "soft" }, `Where ${nameOf(P.person).split(" ")[0]} is`), el("div", { className: "pick", aria: { role: "group", label: "Where they are" } }, ...[[false, "In the office"], [true, "Travelling abroad"]].map(([v, name]) => el("button", { type: "button", data: { key: `away-${v}` }, aria: { pressed: String(v === away) }, onclick: () => travel(v) }, name)))), ...PEOPLE.map((p) => el("button", { type: "button", data: { key: p.id }, className: ended(p.id) ? "gone" : "", aria: { pressed: String(p.id === P.person) }, onclick: () => { actAs(p.id); $("people").hidePopover(); } }, face(p.id, "small"), el("span", {}, p.name, el("small", {}, ended(p.id) ? "Access ended" : whois(p.id).title))))]);
+  const signedIn = hasSession(P.person, away ? "abroad" : "office");
+  const name = nameOf(P.person), directory = P.apps.some((a) => a.id === "app_hr");
+  const accounts = browserAccounts().map((p) => {
+    const state = statusOf(p.id), key = hasSession(p.id, P.away.has(p.id) ? "abroad" : "office");
+    return { ...p, key, device: hasDevice(p.id), state };
+  });
+  const locations = [[false, "office", "In the office"], [true, "abroad", "Travelling abroad"]]
+    .map(([v, place, label]) => [v, hasSession(P.person, place), label]);
+  const sessionLabel = P.ready && (!signedIn || P.directoryStatus === "unauthenticated") ? "Session unavailable" :
+    P.directoryStatus === "denied" ? "Access restricted" : away ? "Travelling, acting as" : "Acting as";
+  draw($("me"), [P.person, name, sessionLabel], () => [face(P.person, "small"), el("span", {}, el("small", {}, sessionLabel), name)]);
+  draw($("people"), [P.person, name, away, accounts, locations, directory], () => [
+    el("div", { className: "where" }, el("p", { className: "soft" }, `Where ${name.split(" ")[0]} is`),
+      el("div", { className: "pick", aria: { role: "group", label: "Where they are" } }, ...locations.map(([v, key, label]) =>
+        el("button", { type: "button", data: { key: `away-${v}` }, disabled: !key, aria: { pressed: String(v === away) }, onclick: () => travel(v) }, label)))),
+    directory && el("button", { type: "button", data: { key: "directory" }, className: "account-directory", onclick: () => { $("people").hidePopover(); stepAside(); closeWindow("welcome"); openApp("app_hr").showDirectory(); } }, icon("people", 20), "Open People Directory"),
+    ...accounts.map((p) => el("button", { type: "button", data: { key: p.id }, className: p.state === "active" ? "" : "gone",
+      disabled: !p.device, aria: { pressed: String(p.id === P.person) },
+      onclick: () => { actAs(p.id); $("people").hidePopover(); } }, face(p.id, "small"), el("span", {}, p.name,
+        el("small", {}, p.state === "ended" ? "Access ended" : p.state === "suspended" ? "Suspended" : !p.key ? "Needs a session" : p.title)))),
+  ]);
 }
 const tick = () => { $("clock").textContent = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
 setInterval(tick, 10_000);
@@ -100,6 +118,21 @@ if (!practice) onChange(() => {
   lift();
   dock();
   drawTour();
+  for (const w of here()) if (!w.min) w.update?.();
+});
+if (!practice) onIdentityChange(() => {
+  for (const id of ["sheet", "check"]) {
+    const dialog = $(id);
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+  }
+  const origin = $("origin");
+  if (origin?.matches(":popover-open")) origin.hidePopover();
+  if (origin) { origin._ask = null; origin.replaceChildren(); }
+  for (const w of windows.values()) w.clearView?.();
+  top();
+  drawChat();
+  dock();
   for (const w of here()) if (!w.min) w.update?.();
 });
 $("show-view").onclick = showView;

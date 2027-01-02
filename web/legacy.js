@@ -35,7 +35,7 @@ export const openTickets = () => openWindow(PLACE, { title: "Service desk", glyp
   const again = () => w.update();
 
   async function go(path, { back = false, keep = false } = {}) {
-    const ask = ++asked, who = P.person;
+    const ask = ++asked, viewer = P.viewer;
     if (!keep) note = null;
     bar.dataset.busy = 1;
     const t = performance.now(), r = await page(path);
@@ -44,14 +44,14 @@ export const openTickets = () => openWindow(PLACE, { title: "Service desk", glyp
     if (r.ok && r.answer.status === 302 && r.answer.location) return go(r.answer.location, { back, keep });
     if (!r.ok) {
       note = { bad: true, text: r.code === "not_found" ? "The platform doesn't let that page out. Only the pages on its list can be opened." : `Refused. ${r.message[0].toUpperCase()}${r.message.slice(1)}.` };
-      if (!shown || shown.who !== who) { shown = null; frame.srcdoc = ""; }
+      if (!shown || shown.viewer !== viewer) { shown = null; frame.srcdoc = ""; }
       return again();
     }
     if (!back && shown && at !== path) past.push(at);
     at = path;
     style ??= (await page("/style.css")).answer?.text ?? null;
     if (ask !== asked) return;
-    shown = { who, ms: Math.round(performance.now() - t), node: r.node.name };
+    shown = { viewer, ms: Math.round(performance.now() - t), node: r.node.name };
     frame.srcdoc = dress(r.answer);
     again();
   }
@@ -89,16 +89,19 @@ export const openTickets = () => openWindow(PLACE, { title: "Service desk", glyp
   };
 
   async function send(path, fields, button) {
+    const viewer = P.viewer;
     const c = commandFor(await catalog(), path, fields);
+    if (viewer !== P.viewer) return;
     if (!c) { note = { bad: true, text: "That form isn't one the platform passes on, so the app never saw it." }; return again(); }
     if (button) button.disabled = true;
     await submit(c, c.name === "tickets.file" ? `File "${c.body.title}"` : WHAT[c.name]);
     if (button?.isConnected) button.disabled = false;
   }
   async function submit({ name, body }, what, as = P.person) {
+    const viewer = P.viewer;
     note = null;
     const r = await run(TICKETS, name, body, { what, place: PLACE, as });
-    settle(r, { name, body, what });
+    if (viewer === P.viewer) settle(r, { name, body, what });
   }
   function settle(r, ask) {
     const o = r.outcome;
@@ -110,22 +113,31 @@ export const openTickets = () => openWindow(PLACE, { title: "Service desk", glyp
   w.tools.append(el("button", { type: "button", className: "wbtn text", onclick: inside }, "Look inside"));
   const state = () => ownerOf(TICKETS)?.cell(TICKETS).app;
   const waiting = () => (P.moving.failed ? `The old server didn't load: ${P.moving.failed}` : !P.ready ? health() : !arrived() ? P.moving.text ?? "Fetching the old server" : !ownerOf(TICKETS) ? "A node is taking over" : "Plugging in its disk and starting it");
-  let begun = false, who = P.person;
+  let begun = false;
   moveIn();
   const body = el("div", { className: "body legacy" }, el("div", { className: "old" }, bar, above, el("div", { className: "glass" }, frame, cover)), side);
+  w.clearView = () => {
+    asked++;
+    begun = false;
+    at = HOME;
+    past = [];
+    shown = note = null;
+    frame.srcdoc = "";
+    cover.hidden = false;
+    for (const box of [above, bar, side]) { box._key = null; box.replaceChildren(); }
+  };
   return { body, update() {
     receiptOf(w);
     const up = state() === "running" || state() === "busy";
     if (up && !begun) { begun = true; go(at); }
-    if (begun && who !== P.person) { who = P.person; go(at, { back: true }); }
     draw(bar, [past.length, at, up], () => [
       el("button", { type: "button", className: "wbtn", disabled: !past.length, data: { key: "back" }, aria: { label: "Back" }, onclick: () => go(past.pop(), { back: true }) }, icon("back", 16)),
       el("span", { className: "url" }, `http://desk${at}`)]);
-    draw(above, [note, shown?.who], () => note && el("p", { className: note.bad ? "error" : "" }, icon(note.bad ? "lock" : "yes", 15), el("span", {}, note.text, " ",
+    draw(above, [note, shown?.viewer], () => note && el("p", { className: note.bad ? "error" : "" }, icon(note.bad ? "lock" : "yes", 15), el("span", {}, note.text, " ",
       note.ask && el("button", { type: "button", className: "code", data: { key: "why" }, onclick: async () => { const r = await review({ label: WHAT[note.ask.name], cell: TICKETS, place: PLACE, ...note.ask }); if (r) settle(r, note.ask); } }, "See every rule that was checked"))));
     cover.hidden = !!shown;
     draw(cover, [!!shown, waiting(), P.moving.got, P.moving.failed], () => !shown && [!P.moving.failed && el("progress", arrived() || !P.moving.total ? {} : { max: 1, value: P.moving.got / P.moving.total }), el("p", {}, waiting()), P.moving.failed && el("button", { type: "button", onclick: () => { moveIn(); again(); } }, "Try again")]);
-    const t = ticketAt(at), owner = ownerOf(TICKETS), log = events().filter((e) => e.cell === TICKETS && e.actor && !/imported$/.test(e.type)).slice(0, 6), helper = helperOf(P.person);
+    const t = ticketAt(at), owner = ownerOf(TICKETS), log = shown ? events().filter((e) => e.cell === TICKETS && e.actor && !/imported$/.test(e.type)).slice(0, 6) : [], helper = helperOf(P.person);
     const rules = P.rules.filter((r) => r.id.startsWith("ticket.") || r.id === "agent.ticket");
     draw(side, [t, owner?.id, up, P.nodes.map((n) => n.state), log.map((e) => e.id ?? `${e.slot}${e.type}`), rules.length, P.disk, P.volume, P.person, P.hits, shown], () => [
       el("p", {}, "This is Fossil 1.27 from April 2014. Nobody has changed it, and by itself it would let anyone here close any ticket."),

@@ -91,7 +91,7 @@ function outline(kind, title) {
 /** After someone asks for something that needs approval: their assistant tries the rules first, then finds a person. Says whether a rule was enough. */
 export async function arrange(id, stage, owner, { to } = {}) {
   const mine = helperOf(owner), r = await check(DESK, "desk.approve", { record: id, stage }, owner);
-  if (!r.ok || ended(mine)) return false;
+  if (!mine || !r.ok || ended(mine)) return false;
   const { auto, could, resource } = r.answer, cost = resource.attrs.amount;
   if (auto.allow) {
     const done = await run(DESK, "desk.auto_approve", { record: id, stage }, { as: mine, what: "Approve by rule" });
@@ -101,7 +101,8 @@ export async function arrange(id, stage, owner, { to } = {}) {
   const who = to ?? could.sort((a, b) => whois(a).approval_limit - whois(b).approval_limit)[0], theirs = who && helperOf(who);
   if (!who) return !await speak(mine, chanOf(mine), "Nobody can approve this one as the rules stand.", { about: id });
   const why = auto.checks.filter((c) => (c.forbids ? c.met : !c.met)).map((c) => c.id);
-  if (!ended(theirs)) await speak(theirs, chanOf(theirs), `${nameOf(owner)} needs a decision${cost ? ` on ${money(cost)}. No rule could approve it (${why.join(", ")})` : ""}. ${could.length > 1 ? `${list(could.filter((p) => p !== who).map(nameOf))} could decide it too.` : "Only you can."}`, { about: id });
+  if (!theirs || ended(theirs)) return false;
+  await speak(theirs, chanOf(theirs), `${nameOf(owner)} needs a decision${cost ? ` on ${money(cost)}. No rule could approve it (${why.join(", ")})` : ""}. ${could.length > 1 ? `${list(could.filter((p) => p !== who).map(nameOf))} could decide it too.` : "Only you can."}`, { about: id });
   await speak(mine, chanOf(mine), `${cost ? "That's more than a rule can approve, so I've" : "I've"} asked ${nameOf(who)}.`, { about: id });
   return false;
 }

@@ -37,8 +37,15 @@ impl Caller {
                     .get(id)
                     .filter(|k| k.expires_at > now)
                     .ok_or_else(|| Rejection::new("unauthenticated", "no such session, or it has ended"))?;
-                if org.acts_for(&key.person).is_some_and(|p| !org.active(p)) {
-                    return Err(Rejection::new("unauthenticated", "the person this agent acts for has left"));
+                let active = match org.agents.get(&key.person) {
+                    Some((a, enabled)) => *enabled && org.active(&a.owner),
+                    None => org.active(&key.person),
+                };
+                if !active {
+                    return Err(Rejection::new("unauthenticated", "this account or its owner is inactive"));
+                }
+                if key.place == "abroad" && org.office_only(&key.person) {
+                    return Err(Rejection::new("denied", "this account requires an office session"));
                 }
                 s.verified_age = (now - key.verified_at) / 1_000_000;
                 s.place = key.place.clone();
@@ -49,6 +56,17 @@ impl Caller {
 }
 
 fn ask(org: &Directory, who: &str, action: &str, resource: &Value, s: &Session) -> Result<Answer, Rejection> {
+    // A transport receipt is private to its signer AND subject to the live
+    // channel rules. Apply this to reads, history, offers and writes alike.
+    if resource["type"] == "Exchange" && resource["mailbox"].is_object() {
+        let channel = &resource["mailbox"];
+        let access = ask(org, who, "view_channel", channel, s)?;
+        if !access.allow { return Ok(access); }
+        if action == "exchange" || action == "receive_exchange" {
+            let post = ask(org, who, "post_message", channel, s)?;
+            if !post.allow { return Ok(post); }
+        }
+    }
     let ask = |who: &str| {
         org.engine.ask(who, action, resource, s).map_err(|e| Rejection::new("denied", format!("policy couldn't decide: {e}")))
     };
@@ -87,7 +105,13 @@ fn target<L: Logic>(
         attrs.insert(c.by.clone(), json!({ "__entity": stack_policy::principal(org.acts_for(who).unwrap_or(who)) }));
         json!({ "type": c.r#type, "id": format!("{}_new", c.kind), "attrs": attrs })
     } else if let Some(field) = &spec.object {
-        let found = describe(logic, db, guard, cmd.body[field].as_str().unwrap_or_default())?;
+        let object = cmd.body[field].as_str().unwrap_or_default();
+        // Address resolution is private to transport checks below. A client
+        // cannot pass the lookup key as an ordinary object in a dry run.
+        if object.starts_with("mailbox_") || (field == "channel" && !object.starts_with("chan_")) {
+            return Err(Rejection::new("not_found", format!("there's no such {field}")));
+        }
+        let found = describe(logic, db, guard, object)?;
         if let Some(m) = &spec.measure {
             // Something with no price costs more than any budget holds.
             let price = found["attrs"][&m.prices][cmd.body[&m.unit].as_str().unwrap_or_default()].as_i64();
@@ -97,6 +121,32 @@ fn target<L: Logic>(
     } else {
         json!({ "type": "Cell", "id": cell })
     };
+    if cmd.name == "desk.exchange" && matches!(cmd.body["channel"].as_str(), Some("email" | "inbox")) {
+        // The sender's private mailbox is implicit. Only resolve *shared*
+        // addresses through Desk, whose channel records hold the actual ACL.
+        let owner = org.acts_for(who).unwrap_or(who);
+        let private = format!("{}@halden.test", owner.trim_start_matches("person_"));
+        if let Some(address) = cmd.body["mailbox"].as_str().filter(|a| *a != private) {
+            let channel = describe(logic, db, guard, &format!("mailbox_{address}"))?;
+            if channel["type"] != "Channel" || !ask(org, who, "view_channel", &channel, s)?.allow {
+                return Err(Rejection::new("not_found", "there's no such shared mailbox"));
+            }
+            res["mailbox"] = channel;
+            res["attrs"]["shared"] = json!(true);
+        }
+    }
+    if res["type"] == "Exchange" && res["mailbox"].is_object() {
+        res["attrs"]["mail_mode"] = res["mailbox"]["mode"].clone();
+        let direction = match (cmd.name.as_str(), cmd.body["outcome"].as_str()) {
+            ("desk.exchange", _) if cmd.body["channel"] == "inbox" => Some("in"),
+            ("desk.simulate", Some("reply")) => Some("in"),
+            ("desk.exchange", _) | ("desk.simulate", Some("deliver" | "retry")) => Some("out"),
+            _ => None,
+        };
+        if let Some(direction) = direction {
+            res["attrs"]["direction"] = json!(direction);
+        }
+    }
     profile(org, &mut res);
     Ok(res)
 }
@@ -114,6 +164,12 @@ fn profile(org: &Directory, res: &mut Value) {
 // Only check a reference after Cedar allows the action. A missing or not
 // yet replicated record fails closed and reveals no private HR fields.
 fn handoff(node: &Node, org: &Directory, cmd: &Command) -> Result<(), Rejection> {
+    if cmd.name == "desk.open_group" && org.group(cmd.body["group"].as_str().unwrap_or_default()).is_none() {
+        return Err(Rejection::new("not_found", "this node has not seen that group"));
+    }
+    if cmd.name == "desk.open_dm" && !org.active(cmd.body["person"].as_str().unwrap_or_default()) {
+        return Err(Rejection::new("not_found", "choose an active colleague"));
+    }
     if matches!(cmd.name.as_str(), "org.grant" | "org.promote") {
         let refs = node.hr.read().unwrap();
         let reference = cmd.body["evidence"].as_str().unwrap_or_default();
@@ -194,6 +250,13 @@ pub fn command<L: Logic>(
 ) -> Result<i64, Rejection> {
     let org = node.directory().ok_or_else(|| Rejection::new("stale", "this node hasn't read org yet"))?;
     let (who, mut s) = caller.resolve(node, &org)?;
+    if cell == "org" && let Caller::Session(id) = caller {
+        // The in-memory directory updates after a batch commits. A preceding
+        // command in this very transaction may already have ended the key.
+        let live = db.query_row("SELECT 1 FROM session WHERE session_id=? AND person_id=? AND ended_at IS NULL",
+            (id, &who), |_| Ok(())).is_ok();
+        if !live { return Err(Rejection::new("unauthenticated", "this session has ended")); }
+    }
     let resource = target(&org, manifest, cell, &who, cmd, db, guard, logic, &mut s)?;
     let action = &manifest.commands[&cmd.name].action;
     let answer = ask(&org, &who, action, &resource, &s)?;
@@ -226,9 +289,10 @@ pub fn check<L: Logic>(
     let org = node.directory().ok_or_else(|| Rejection::new("stale", "this node hasn't read org yet"))?;
     let (who, mut s) = caller.resolve(node, &org)?;
     let resource = target(&org, manifest, cell, &who, cmd, db, guard, logic, &mut s)?;
-    // Whether this copy is current is for the real command to find out.
-    s.policy_age = 0;
+    // A preview can assume fresh rules only after checking that this copy
+    // may disclose the object, including any mailbox or channel metadata.
     hidden(&org, manifest, &who, cmd, &resource, &s)?;
+    s.policy_age = 0;
     let spec = &manifest.commands[&cmd.name];
     let broken = |e: anyhow::Error| Rejection::new("rejected", format!("policy couldn't decide: {e}"));
     let answer = ask(&org, &who, &spec.action, &resource, &s)?;
@@ -355,6 +419,13 @@ pub fn query<L: Logic>(
     let org = node.directory().ok_or_else(|| Rejection::new("stale", "this node hasn't read org yet"))?;
     let (who, s) = caller.resolve(node, &org)?;
     let spec = manifest.queries.get(name).ok_or_else(|| Rejection::new("not_found", "no such query"))?;
+    // A stale directory would filter out every channel as though the caller
+    // had lost membership. Signal a retry so an empty list isn't cached.
+    if s.policy_age > 5 && matches!(name,
+        "org.sessions" | "org.audit" | "desk.routes" | "desk.channels" | "desk.chat" | "desk.artifacts" | "desk.exchanges"
+    ) {
+        return Err(Rejection::new("stale", "this node needs a current directory"));
+    }
     if let Some(action) = &spec.action {
         if !stack_policy::readable("internal", s.policy_age) {
             return Err(Rejection::new("stale", "this node's copy of the rules is too old"));

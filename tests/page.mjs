@@ -2,6 +2,8 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
+import { directoryScenario } from "./directory.mjs";
+import { parseEmail } from "../web/email.js";
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)("playwright");
 const url = process.env.URL ?? "http://localhost:8787/", [shots, ...only] = process.argv.slice(2);
 const browser = await chromium.launch();
@@ -20,7 +22,12 @@ const up = (page) => page.waitForFunction(() => window.desk?.P.ready && desk.P.a
 const as = async (page, who) => {
   await page.click("#me");
   await page.locator("#people button", { hasText: who }).click();
-  await page.waitForFunction((n) => desk.P.principals.length && document.querySelector("#me").textContent.includes(n), who);
+  await page.waitForFunction((n) => {
+    const me = document.querySelector("#me").textContent;
+    // Account changes discard old data before the directory and apps reload independently.
+    return me.includes(n) && ((desk.P.principals.length && desk.P.apps.length && desk.P.channels.length)
+      || me.includes("Session unavailable") || me.includes("Access restricted"));
+  }, who);
 };
 /** Goes to the floor an app is on, and opens it there. The shared ones are on every floor. */
 const floorOf = (page, id) => page.evaluate((id) => ({ orders: "finance", tickets: "platform", building: "exec" })[id] ?? (/^app_/.test(id) ? desk.spaceOf(desk.P.apps.find((a) => a.id === id)?.live) : null), id);
@@ -42,6 +49,76 @@ const pause = (page) => page.evaluate(() => { desk.story.paused = true; });
 const intact = async (page) => assert.deepEqual(await page.evaluate(() => desk.P.problems), []);
 
 const runs = {
+  async directory() {
+    const {page,shot} = await open("directory");
+    await pause(page);
+    await directoryScenario({page,shot,as,intact});
+    await page.context().close();
+  },
+  async mailchat() {
+    const {page,shot} = await open("mailchat");
+    await pause(page);
+    await as(page,"Lena Brandt");
+    await channel(page,"chan_sales");
+    const modal = page.locator("#sheet");
+    const click = (box,name) => box.getByRole("button",{name,exact:true}).click();
+    await click(page,"Email in chat");
+    await click(modal,"Incoming email");
+    const file = await readFile(new URL("../docs/order.eml", import.meta.url));
+    await modal.locator('input[type=file]').setInputFiles({name:"order.eml",mimeType:"message/rfc822",buffer:file});
+    await page.waitForFunction(()=>document.querySelector("#sheet textarea").value.includes("confirm the order"));
+    await click(modal,"Review incoming email");
+    await decide(page,"channel-sales@halden.test");
+    const messages = page.locator("#messages");
+    await messages.getByText("Can you confirm the order?").waitFor();
+    await as(page,"Tomas Varga");
+    await channel(page,"chan_sales");
+    await click(messages,"Reply by email");
+    await modal.getByLabel("Message or instruction").fill("Confirmed for Thursday.");
+    await click(modal,"Review request");
+    await decide(page,"marta@oriel.test");
+    const replies = page.locator("#replies");
+    await click(replies,"Simulate delivery");
+    await replies.getByText("Delivered",{exact:true}).waitFor();
+    await page.fill("#answer","Prepare paperwork, internal only.");
+    await click(page.locator("#answer-form"),"Add note");
+    await replies.getByText("Prepare paperwork, internal only.").waitFor();
+    const fileSaved = page.waitForEvent("download");
+    await click(replies.locator("li[data-msg]",{hasText:"Confirmed for Thursday."}),"Save .eml");
+    const eml = await readFile(await (await fileSaved).path(),"utf8");
+    assert.match(eml,/In-Reply-To: <om18@oriel\.test>/);
+    assert.equal(parseEmail(eml).message,"Confirmed for Thursday.");
+    assert.equal(await page.evaluate(()=>desk.P.exchanges.length),1);
+    await shot("thread");
+    await page.click("#thread-back");
+    await page.fill("#say","Send the updated invoice.");
+    await page.locator("#say-form button").last().click();
+    await click(messages.locator("li[data-msg]",{hasText:"Send the updated invoice."}),"Email this message");
+    assert.equal(await modal.getByLabel("Message or instruction").inputValue(),"Send the updated invoice.");
+    assert.equal(await modal.getByLabel("From mailbox").inputValue(),"channel-sales@halden.test");
+    await modal.getByLabel("Subject").fill("Invoice 18");
+    await click(modal,"Review request");
+    await decide(page,"channel-sales@halden.test");
+    await messages.getByText("Invoice 18",{exact:true}).waitFor();
+    await page.waitForFunction(()=>desk.P.exchanges.length===2);
+    await as(page,"Sam Idowu");
+    assert.equal(await page.evaluate(()=>desk.P.messages.some(m=>m.mail)),false);
+    await app(page,"world");
+    const world = win(page,"Outside world");
+    await click(world,"Mail routing");
+    const route = world.locator(".mail-route",{hasText:"channel-sales@halden.test"});
+    await route.locator("select").selectOption("in");
+    await click(route,"Save");
+    await page.waitForFunction(()=>desk.P.routes.find(c=>c.id==="chan_sales")?.mail_mode==="in");
+    await shot("routing");
+    await as(page,"Lena Brandt");
+    await channel(page,"chan_sales");
+    await click(messages.locator("li[data-msg]",{hasText:"Can you confirm the order?"}),"Reply by email");
+    await modal.getByText(/closed to outbound mail/).waitFor();
+    await page.keyboard.press("Escape");
+    await intact(page);
+    await page.context().close();
+  },
   async practice() {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -372,6 +449,7 @@ const runs = {
     await shot("lead");
     await as(page,sam);
     await button(identity, "End access").click();
+    await button(page.locator("#sheet"), "Permanently end access").click();
     await identity.getByText("Access ended").waitFor();
     await intact(page);
     await page.context().close();
@@ -502,6 +580,7 @@ const runs = {
     const people = win(page, "People");
     await shot("people");
     await people.locator(".badge", { hasText: "Grace Lindqvist" }).getByRole("button", { name: "End access" }).click();
+    await page.locator("#sheet").getByRole("button", { name: "Permanently end access" }).click();
     await people.locator(".badge.gone", { hasText: "Grace Lindqvist" }).waitFor();
     await as(page, "Grace Lindqvist");
     await page.waitForTimeout(5000); // if another node owns the chat, it hears within 5 seconds (section 5.1)
@@ -576,7 +655,7 @@ const runs = {
     await as(page, "Lena Brandt");
     await page.waitForFunction(() => desk.P.channels.length && desk.P.artifacts.length);
     const mine = await page.evaluate(() => [desk.P.channels.map((c) => c.id), desk.P.artifacts.map((a) => a.id), desk.P.messages.filter((m) => m.channel === "chan_wren").length]);
-    assert.deepEqual(mine, [["chan_dmlenatomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"], ["art_agents"], 0]);
+    assert.deepEqual(mine, [["chan_dmlena_tomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"], ["art_agents"], 0]);
     // Start a conversation, and answer it as the other person.
     if (await page.locator("#channels").isHidden()) await page.click("#pick-channel");
     await page.locator("#channels select").selectOption("person_mei");
@@ -584,7 +663,7 @@ const runs = {
     await page.fill("#say", "Is Pell & Harrow in the forecast?");
     await page.keyboard.press("Enter");
     await as(page, "Mei Tanaka");
-    await channel(page, "chan_dmlenamei");
+    await channel(page, "chan_dmlena_mei");
     const said = page.locator("#messages > li", { hasText: "in the forecast" });
     await said.hover();
     await said.getByRole("button", { name: "Reply in thread" }).click();

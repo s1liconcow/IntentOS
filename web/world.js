@@ -9,8 +9,10 @@ import { btn, choose, field, workersFor, delegate, schedule } from "./jobs.js";
 import journeys from "./journeys.json" with { type: "json" };
 import procedures from "./procedures.json" with { type: "json" };
 import { application } from "./public.js";
+import { mailForm, routing } from "./mail.js";
+import { showChat } from "./chat.js";
+import { addresses } from "./email.js";
 
-const addresses = ["orders@northstar.test","hiring@isola.test","marta@oriel.test"];
 const services = {
   email: ["Email", addresses, "Please confirm the new delivery date."],
   inbox: ["Incoming email", addresses, "Can you confirm receipt of invoice INV-42?"],
@@ -52,31 +54,36 @@ const inspect = (name, body, label, what) => review({ cell: DESK, name, body, la
 function composer(go, options) {
   const kind = choose(Object.entries(services).filter(([k]) => k !== "apply").map(([k,[label]]) => [k,label]), { onchange: () => show({}) });
   kind.value = options.channel || "email";
-  const form = el("form", { className: "world-editor" });
+  const form = el("form", { className: "world-editor" }), editor = el("div");
   const show = (opts) => {
     const channel = kind.value, [label, endpoints, sample] = services[channel], incoming = channel === "inbox";
+    if (incoming || channel === "email") {
+      editor.replaceChildren(mailForm(incoming, {message:sample,...opts}, ()=>go("activity"), "world"));
+      return;
+    }
+    editor.replaceChildren(form);
     const address = channel === "deploy" ? choose(P.forge.filter((c) => c.merged_by && P.apps.some((a) => a.id === c.app && a.live_version === c.version+1)).map((c) => [c.id, c.app+" · "+c.oid.slice(0,10)])) : choices(endpoints);
     if (opts.endpoint) address.value = opts.endpoint;
     const message = el("textarea", { required: true, rows: 3, maxLength: 2000, value: opts.message || sample });
     const worker = workersFor("exchange")[0], timing = schedule();
-    const canDelegate = worker && ["email","sms","voice","calendar","web","model","post","ship","file"].includes(channel);
+    const canDelegate = worker && ["sms","voice","calendar","web","model","post","ship","file"].includes(channel);
     const submit = async (agent) => {
       if (!form.reportValidity()) return;
       const args = { channel, endpoint: address.value, message: message.value.trim() };
       const result = agent ? await delegate(worker.id, label+" · "+address.value, "desk.exchange", args, timing.read(), "world")
-        : await inspect("desk.exchange", args, incoming ? "Receive email" : "Queue request", label+" · "+address.value);
+        : await inspect("desk.exchange", args, "Queue request", label+" · "+address.value);
       if (result?.ok) go("activity");
     };
     form.onsubmit = (e) => { e.preventDefault(); submit(false); };
-    form.replaceChildren(field(incoming ? "From" : "Destination", address), field(incoming ? "Incoming message" : "Message or instruction", message));
+    form.replaceChildren(field("Destination", address), field("Message or instruction", message));
     if (!address.value) { form.append(muted("Merge a change in Forge and publish the app before deploying.")); return; }
     if (channel === "model") form.append(muted("Local keyword simulation. Suggestions cannot trigger other actions."));
-    form.append(row(el("button", { className: "primary" }, incoming ? "Review incoming email" : "Review request")));
+    form.append(row(el("button", { className: "primary" }, "Review request")));
     if (canDelegate) form.append(el("details", {}, el("summary", {}, "Delegate to "+worker.name), el("div", { className: "form" }, timing.fields),
       btn("Review delegation", () => submit(true))));
   };
   show(options);
-  return item(field("Interface",kind), form, muted("Responses are simulated in Activity. No message, data or money leaves this browser."));
+  return item(field("Interface",kind), editor, muted("Responses are simulated in Activity. Delivery stays in this browser."));
 }
 
 const sponsor = { platform: "Ada", people: "Nadia", it: "Sam", sales: "Lena", finance: "Mei", marketing: "Theo" };
@@ -147,15 +154,17 @@ function exchangeCard(x, go) {
       "Add to Candidates", "Review application · "+fields.name);
   };
   const listed = P.records.some((r) => r.listing === x.endpoint);
+  const chat = x.root && P.messages.find(m=>m.id===x.root);
   return item(title(services[x.channel][0],x.status),
     row(origin(x.id, x.sender, { what: "this exchange" }), el("small", {}, nameOf(x.sender)+" · "+x.endpoint)),
+    x.mailbox && row(el("b",{},x.subject),muted(x.mailbox),chat && btn("Open in chat",()=>showChat(chat.channel,x.root))),
     el("p", { className: "world-text" }, incoming ? [data.name,data.email,data.skills,data.portfolio].filter(Boolean).join(" · ") : x.message),
     muted(x.result),
     x.status === "Queued" && row(action("Deliver","deliver"), action("Simulate failure","fail")),
     x.status === "Failed" && row(action("Retry same request","retry")),
     x.status === "Active" && row(action(x.channel === "deploy" ? "Roll back" : "Revoke","revoke")),
     x.status === "Received" && row(incoming ? (listed ? btn("Review application", accept, "primary") : muted("Listing withdrawn")) :
-      btn("Reply by email", () => go("compose", { channel: "email", endpoint:x.endpoint })), action("Archive","archive")),
+      btn("Reply by email", () => go("compose", { channel:"email", endpoint:x.endpoint, mailbox:x.mailbox, thread:x.root, subject:x.subject, message:"" })), action("Archive","archive")),
     x.status === "Delivered" && (["calendar","file"].includes(x.channel) ? row(action("Accept","accept"),action("Decline","decline"))
       : row(response, action("Simulate reply","reply",response))));
 }
@@ -235,7 +244,7 @@ function banking(opts) {
 export function openWorld(tab, options = {}) {
   const window = openWindow("world",{title:"Outside world",glyph:"world",accent:"#51aa9c",wide:1},(w)=>{
     const nav=el("div",{className:"acts"}), panel=el("div",{className:"world-panel"});
-    let at="compose", opts={}, viewer=P.person;
+    let at="compose", opts={}, viewer=P.viewer;
     const go=(page,more={})=>{
       at=page; opts=more; panel._key=null; w.update(); w.body.scrollTop=0;
     };
@@ -244,10 +253,12 @@ export function openWorld(tab, options = {}) {
       el("div",{className:"world-heading"},row(icon("world",18),el("b",{},"Halden Rowe")),badge("Simulation")),nav,panel);
     return {body,go,update(){
       receiptOf(w);
-      if(viewer!==P.person){viewer=P.person;opts={};}
-      draw(nav,[at,P.exchanges],()=>Object.entries(tabs).map(([id,t])=>btn(t,()=>go(id),"tab"+(at===id?" current":""))));
-      const key=at==="bank"?[P.bank,P.orders,P.transfers]:at==="activity"?[P.exchanges,P.records.map((r)=>r.listing)]:at==="site"?P.board:P.forge.map((x)=>x.merged_by);
+      if(viewer!==P.viewer){viewer=P.viewer;opts={};}
+      draw(nav,[at,P.routes.length],()=>Object.entries({...tabs,...(P.routes.length && {routing:"Mail routing"})}).map(([id,t])=>btn(t,()=>go(id),"tab"+(at===id?" current":""))));
+      const key=at==="bank"?[P.bank,P.orders,P.transfers]:at==="activity"?[P.exchanges,P.records.map((r)=>r.listing),P.messages.filter(m=>m.mail).map(m=>m.id)]
+        :at==="site"?P.board:at==="routing"?[P.routes,P.groups]:[P.forge.map((x)=>x.merged_by),P.channels.map(c=>[c.id,c.mail_mode]),P.groups];
       draw(panel,[viewer,at,key,P.ready],()=>{
+        if(at==="routing") return routing();
         if(at==="operations") return [operations(go)];
         if(at==="journeys") return rehearsal();
         if(at==="site") return sites(go);

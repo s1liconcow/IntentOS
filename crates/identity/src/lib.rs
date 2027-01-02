@@ -3,10 +3,13 @@
 //! The stand-in: whoever starts a node hands it a list of people and session public keys. In the
 //! full design a passkey on an attested device vouches for each key.
 
+mod admin;
 mod signature;
+#[cfg(test)]
+mod tests;
 
 use anyhow::{Context, Result};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use signature::{Refused, Signed, content_digest, verify};
@@ -25,8 +28,48 @@ pub struct Person {
     pub cost_center: String,
     pub approval_limit: i64,
     pub team: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub mail_blocked: bool,
+    #[serde(default)]
+    pub office_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+}
+
+impl Person {
+    fn read(attrs: &str) -> serde_json::Result<Self> {
+        let mut person: Self = serde_json::from_str(attrs)?;
+        person.email = admin::person_address(&person.id);
+        Ok(person)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+    pub description: String,
+    pub email: String,
+    pub mail_blocked: bool,
+    pub office_only: bool,
+    pub members: Vec<String>,
+}
+
+struct Security {
+    mail_blocked: bool,
+    office_only: bool,
+}
+
+fn effective_security(person: &Person, groups: &BTreeMap<String, Group>) -> Security {
+    let mut settings = Security { mail_blocked: person.mail_blocked, office_only: person.office_only };
+    for group in groups.values().filter(|group| group.members.iter().any(|id| id == &person.id)) {
+        settings.mail_blocked |= group.mail_blocked;
+        settings.office_only |= group.office_only;
+    }
+    settings
 }
 
 /// An AI agent. `scope` stands in for section 5.6's delegation: the actions it may take for `owner`.
@@ -52,9 +95,9 @@ pub struct Org {
 
 impl Default for Org {
     fn default() -> Self {
-        let code = concat!(include_str!("org.sql"), include_str!("lib.rs"));
+        let code = concat!(include_str!("org.sql"), include_str!("lib.rs"), include_str!("admin.rs"));
         Org {
-            tables: ["principal", "session", "policy_version"].map(String::from).into(),
+            tables: ["principal", "session", "policy_version", "org_group", "group_member", "directory_audit"].map(String::from).into(),
             projector: content_digest(code.as_bytes()),
         }
     }
@@ -78,19 +121,23 @@ impl Logic for Org {
         "internal"
     }
 
-    fn describe(&mut self, _: &Db, object: &str) -> Result<String, Rejection> {
+    fn describe(&mut self, db: &Db, object: &str) -> Result<String, Rejection> {
         // People and agents are already in the policy engine's own list.
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM principal WHERE principal_id = ? AND kind IN ('person', 'agent'))",
+            [object], |r| r.get(0),
+        ).map_err(admin::sql)?;
+        if !exists {
+            return Err(Rejection::new("not_found", "there is no such account"));
+        }
         Ok(stack_policy::principal(object).to_string())
     }
 
     fn decide(&mut self, db: &Db, cmd: &Command) -> Result<Vec<NewEvent>, Rejection> {
-        let sql = |e: rusqlite::Error| Rejection::new("rejected", e.to_string());
-        let event = |kind: &str, object: &str, payload: Value| NewEvent {
-            kind: kind.into(),
-            object: object.into(),
-            effective_at: None,
-            payload: payload.to_string(),
-        };
+        use admin::{event, sql};
+        if matches!(cmd.name.as_str(), "org.found" | "org.start_session") && cmd.actor != SETUP {
+            return Err(admin::denied("only the node can enroll its initial directory"));
+        }
         match cmd.name.as_str() {
             "org.found" => {
                 let mut events = vec![event("org.policy_published", "policy_live", cmd.body["policy"].clone())];
@@ -105,7 +152,9 @@ impl Logic for Org {
             "org.start_session" => {
                 let person = text(&cmd.body, "person")?;
                 let active: bool = db
-                    .query_row("SELECT count(*) FROM principal WHERE principal_id = ? AND state = 'active'", [person], |r| r.get(0))
+                    .query_row("SELECT EXISTS(SELECT 1 FROM principal p LEFT JOIN principal own ON own.principal_id = p.owner_id
+                        WHERE p.principal_id = ? AND p.state = 'active' AND (p.kind = 'person' OR (p.kind = 'agent' AND own.state = 'active')))",
+                        [person], |r| r.get(0))
                     .map_err(sql)?;
                 if !active {
                     return Err(Rejection::new("rejected", "that person has left"));
@@ -114,6 +163,11 @@ impl Logic for Org {
             }
             "org.grant" | "org.promote" => {
                 let person = text(&cmd.body, "person")?;
+                let actor = admin::admin(db, &cmd.actor)?;
+                let required = if cmd.name == "org.grant" { "it" } else { "exec" };
+                if actor.team != required || actor.id == person {
+                    return Err(admin::denied("this access change requires the assigned reviewer"));
+                }
                 let attrs: String = db.query_row("SELECT attrs FROM principal WHERE principal_id=? AND kind='person' AND state='active'",
                     [person], |r| r.get(0)).map_err(sql)?;
                 let mut person_data: Value = serde_json::from_str(&attrs).map_err(|_| Rejection::new("invalid", "invalid person"))?;
@@ -135,42 +189,78 @@ impl Logic for Org {
                 Ok(vec![event(kind, person, json!({"person":person,"attrs":person_data,"evidence":cmd.body["evidence"]}))])
             }
             "org.end_person" => {
-                let person = text(&cmd.body, "person")?;
-                let active: bool = db
-                    .query_row("SELECT count(*) FROM principal WHERE principal_id = ? AND state = 'active'", [person], |r| r.get(0))
-                    .map_err(sql)?;
-                if !active {
+                let id = text(&cmd.body, "person")?;
+                let actor = admin::admin(db, &cmd.actor)?;
+                let (target, state) = admin::person(db, id)?;
+                admin::can_end(&actor, &target)?;
+                if !matches!(state.as_str(), "active" | "suspended") {
                     return Err(Rejection::new("rejected", "that person has already left"));
                 }
-                Ok(vec![event("org.person_ended", person, json!({ "person": person }))])
+                Ok(vec![event("org.person_ended", id, json!({ "person": id }))])
             }
             "org.end_agent" => {
                 let agent = text(&cmd.body, "agent")?;
-                let active: bool = db
-                    .query_row("SELECT count(*) FROM principal WHERE principal_id = ? AND kind = 'agent' AND state = 'active'", [agent], |r| r.get(0))
-                    .map_err(sql)?;
-                if !active {
-                    return Err(Rejection::new("rejected", "that agent has already been stopped"));
+                let owner: String = db.query_row(
+                    "SELECT owner_id FROM principal WHERE principal_id = ? AND kind = 'agent' AND state = 'active'",
+                    [agent], |r| r.get(0),
+                ).optional().map_err(sql)?.ok_or_else(|| admin::rejected("that agent has already been stopped"))?;
+                if cmd.actor != owner {
+                    admin::admin(db, &cmd.actor)?;
                 }
                 Ok(vec![event("org.agent_ended", agent, json!({ "agent": agent }))])
             }
-            _ => Err(Rejection::new("invalid", "no such command")),
+            _ => admin::decide(db, cmd),
         }
     }
 
     fn answer(&mut self, db: &Db, name: &str, _: &str) -> Result<String, Rejection> {
-        let sql = |e: rusqlite::Error| Rejection::new("rejected", e.to_string());
+        use admin::sql;
         match name {
             "org.people" => {
-                let mut stmt = db.prepare("SELECT attrs, state FROM principal WHERE kind IN ('person', 'agent') ORDER BY principal_id").map_err(sql)?;
-                let rows: Vec<(String, String)> =
-                    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(sql)?.collect::<Result<_, _>>().map_err(sql)?;
-                let people = rows.into_iter().filter_map(|(attrs, state)| {
-                    let mut p: Value = serde_json::from_str(&attrs).ok()?;
-                    p["state"] = json!(state);
-                    Some(p)
-                });
-                Ok(Value::Array(people.collect()).to_string())
+                let groups = admin::read_groups(db).map_err(sql)?;
+                let mut stmt = db.prepare("SELECT attrs, state, kind FROM principal WHERE kind IN ('person', 'agent') ORDER BY principal_id").map_err(sql)?;
+                let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).map_err(sql)?;
+                let mut people = Vec::new();
+                for row in rows {
+                    let (attrs, state, kind) = row.map_err(sql)?;
+                    let mut person = if kind == "person" {
+                        Person::read(&attrs).map(|p| {
+                            let settings = effective_security(&p, &groups);
+                            let mut projected = json!(p);
+                            projected["effective_mail_blocked"] = json!(settings.mail_blocked);
+                            projected["effective_office_only"] = json!(settings.office_only);
+                            projected
+                        })
+                    } else {
+                        serde_json::from_str(&attrs)
+                    }.map_err(|e| admin::rejected(e.to_string()))?;
+                    person["state"] = json!(state);
+                    people.push(person);
+                }
+                Ok(json!(people).to_string())
+            }
+            "org.groups" => Ok(json!(admin::read_groups(db).map_err(sql)?.into_values().collect::<Vec<_>>()).to_string()),
+            "org.sessions" => {
+                let mut stmt = db.prepare(
+                    "SELECT s.session_id, s.person_id, s.place, s.verified_at, s.expires_at, s.ended_at
+                     FROM session s JOIN principal p ON p.principal_id = s.person_id
+                     WHERE p.kind = 'person' ORDER BY s.verified_at DESC, s.session_id",
+                ).map_err(sql)?;
+                let rows = stmt.query_map([], |r| Ok(json!({
+                    "id": r.get::<_, String>(0)?, "person": r.get::<_, String>(1)?, "place": r.get::<_, String>(2)?,
+                    "verified_at": r.get::<_, i64>(3)?, "expires_at": r.get::<_, i64>(4)?, "ended_at": r.get::<_, Option<i64>>(5)?,
+                }))).map_err(sql)?.collect::<rusqlite::Result<Vec<_>>>().map_err(sql)?;
+                Ok(json!(rows).to_string())
+            }
+            "org.audit" => {
+                let mut stmt = db.prepare(
+                    "SELECT event_id, type, actor, object_id, person_id, recorded_at FROM directory_audit ORDER BY ordinal DESC LIMIT 200",
+                ).map_err(sql)?;
+                let rows = stmt.query_map([], |r| Ok(json!({
+                    "id": r.get::<_, String>(0)?, "type": r.get::<_, String>(1)?, "actor": r.get::<_, String>(2)?,
+                    "object": r.get::<_, String>(3)?, "person": r.get::<_, Option<String>>(4)?, "at": r.get::<_, i64>(5)?,
+                }))).map_err(sql)?.collect::<rusqlite::Result<Vec<_>>>().map_err(sql)?;
+                Ok(json!(rows).to_string())
             }
             // Everyone may read the rules, so a refusal can be looked up (section 5.2).
             "org.policies" => {
@@ -198,8 +288,15 @@ impl Logic for Org {
                 "INSERT INTO principal VALUES (?, 'agent', ?, ?, 'active', ?)",
                 params![s("id"), s("name"), s("owner"), e.payload],
             ),
-            "org.access_granted" | "org.person_promoted" => db.execute(
-                "UPDATE principal SET attrs=? WHERE principal_id=?", params![p["attrs"].to_string(),s("person")]),
+            "org.access_granted" | "org.person_promoted" | "org.person_updated" | "org.person_security_changed" => db.execute(
+                "UPDATE principal SET name = ?, attrs = ? WHERE principal_id = ?",
+                params![p["attrs"]["name"].as_str(), p["attrs"].to_string(), s("person")],
+            ).and_then(|rows| {
+                if p["rekey"] != true { return Ok(rows); }
+                db.execute("UPDATE session SET ended_at = ?1 WHERE ended_at IS NULL AND person_id IN (
+                    SELECT principal_id FROM principal WHERE principal_id = ?2 OR owner_id = ?2
+                )", params![e.recorded_at, s("person")])
+            }),
             "org.agent_ended" => db
                 .execute("UPDATE principal SET state = 'ended' WHERE principal_id = ?", [s("agent")])
                 .and_then(|_| db.execute("UPDATE session SET ended_at = ? WHERE person_id = ? AND ended_at IS NULL", params![e.recorded_at, s("agent")])),
@@ -207,14 +304,44 @@ impl Logic for Org {
                 "INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, NULL)",
                 params![s("session"), s("person"), s("public_key"), s("place"), e.recorded_at, e.recorded_at + SESSION_LIFE],
             ),
-            "org.person_ended" => db
-                .execute("UPDATE principal SET state = 'ended' WHERE principal_id = ?", [s("person")])
+            "org.session_revoked" => db.execute(
+                "UPDATE session SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL", params![e.recorded_at, s("session")],
+            ),
+            "org.person_suspended" | "org.person_ended" => db
+                .execute("UPDATE principal SET state = ? WHERE principal_id = ?", params![
+                    if e.kind == "org.person_suspended" { "suspended" } else { "ended" }, s("person")
+                ])
                 .and_then(|_| {
-                    db.execute("UPDATE session SET ended_at = ? WHERE person_id = ? AND ended_at IS NULL", params![e.recorded_at, s("person")])
+                    db.execute(
+                        "UPDATE session SET ended_at = ?1 WHERE ended_at IS NULL AND person_id IN (
+                            SELECT principal_id FROM principal WHERE principal_id = ?2 OR owner_id = ?2
+                        )", params![e.recorded_at, s("person")],
+                    )
+                })
+                .and_then(|_| {
+                    if e.kind == "org.person_ended" {
+                        db.execute("DELETE FROM group_member WHERE person_id = ?", [s("person")])
+                    } else {
+                        Ok(0)
+                    }
                 }),
+            "org.person_restored" => db.execute("UPDATE principal SET state = 'active' WHERE principal_id = ?", [s("person")]),
+            "org.group_created" => db.execute(
+                "INSERT INTO org_group VALUES (?, ?, ?, ?, ?, ?)",
+                params![s("id"), s("slug"), s("name"), s("description"), p["mail_blocked"].as_bool().unwrap_or(false), p["office_only"].as_bool().unwrap_or(false)],
+            ),
+            "org.group_updated" => db.execute(
+                "UPDATE org_group SET name = ?, description = ?, mail_blocked = ?, office_only = ? WHERE group_id = ?",
+                params![s("name"), s("description"), p["mail_blocked"].as_bool().unwrap_or(false), p["office_only"].as_bool().unwrap_or(false), s("id")],
+            ),
+            "org.group_member_added" => db.execute("INSERT INTO group_member VALUES (?, ?)", params![s("group"), s("person")]),
+            "org.group_member_removed" => db.execute("DELETE FROM group_member WHERE group_id = ? AND person_id = ?", params![s("group"), s("person")]),
             other => return Err(format!("unknown event {other}")),
         };
-        done.map(|_| ()).map_err(|e| e.to_string())
+        done.and_then(|_| db.execute(
+            "INSERT INTO directory_audit VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![e.ordinal, e.id, e.kind, e.actor, e.object, p["person"].as_str(), e.recorded_at],
+        )).map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
@@ -231,6 +358,7 @@ pub struct SessionKey {
 pub struct Directory {
     pub people: Vec<(Person, bool)>, // and whether they're still here
     pub agents: BTreeMap<String, (Agent, bool)>,
+    pub groups: BTreeMap<String, Group>,
     pub sessions: BTreeMap<String, SessionKey>, // live ones only
     pub engine: Engine,
 }
@@ -243,12 +371,24 @@ impl Directory {
     pub fn active(&self, person: &str) -> bool {
         self.people.iter().any(|(p, active)| *active && p.id == person)
     }
+    pub fn person(&self, id: &str) -> Option<&Person> {
+        self.people.iter().find(|(p, _)| p.id == id).map(|(p, _)| p)
+    }
+    pub fn group(&self, id: &str) -> Option<&Group> {
+        self.groups.get(id)
+    }
+    pub fn office_only(&self, id: &str) -> bool {
+        self.person(self.acts_for(id).unwrap_or(id)).is_some_and(|p| effective_security(p, &self.groups).office_only)
+    }
+    pub fn mail_blocked(&self, id: &str) -> bool {
+        self.person(self.acts_for(id).unwrap_or(id)).is_some_and(|p| effective_security(p, &self.groups).mail_blocked)
+    }
     /// None until `org` has been founded.
     pub fn read(db: &Db) -> Result<Option<Directory>> {
-        let Ok((version, schema, live)) =
+        let Some((version, schema, live)) =
             db.query_row("SELECT version, schema, live FROM policy_version ORDER BY version DESC LIMIT 1", [], |r| {
                 Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
-            })
+            }).optional()?
         else {
             return Ok(None);
         };
@@ -256,7 +396,7 @@ impl Directory {
         let rows: Vec<(String, bool)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
         let mut people = Vec::new();
         for (attrs, active) in rows {
-            people.push((serde_json::from_str::<Person>(&attrs).context("person")?, active));
+            people.push((Person::read(&attrs).context("person")?, active));
         }
         let mut agents = BTreeMap::new();
         let mut stmt = db.prepare("SELECT attrs, state = 'active' FROM principal WHERE kind = 'agent'")?;
@@ -271,16 +411,30 @@ impl Directory {
                 Ok((r.get(0)?, SessionKey { person: r.get(1)?, public_key: r.get(2)?, verified_at: r.get(3)?, expires_at: r.get(4)?, place: r.get(5)? }))
             })?
             .collect::<Result<_, _>>()?;
+        let groups = admin::read_groups(db)?;
         let mut entities = vec![json!({ "uid": stack_policy::principal(SETUP), "attrs": {}, "parents": [] })];
-        for (p, _) in &people {
+        let mut memberships: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+        for group in groups.values() {
+            let team = json!({ "type": "Team", "id": group.id });
+            for member in &group.members {
+                memberships.entry(member).or_default().push(team.clone());
+            }
+            entities.push(json!({ "uid": team, "attrs": {}, "parents": [] }));
+        }
+        for (p, active) in &people {
             let team = json!({ "type": "Team", "id": p.team });
             if !entities.iter().any(|e| e["uid"] == team) {
                 entities.push(json!({ "uid": team, "attrs": {}, "parents": [] }));
             }
+            let mut parents = vec![team];
+            if *active && let Some(groups) = memberships.remove(p.id.as_str()) {
+                parents.extend(groups);
+            }
+            let settings = effective_security(p, &groups);
             entities.push(json!({
                 "uid": stack_policy::principal(&p.id),
-                "attrs": { "cost_center": p.cost_center, "approval_limit": p.approval_limit },
-                "parents": [team],
+                "attrs": { "cost_center": p.cost_center, "approval_limit": p.approval_limit, "mail_blocked": settings.mail_blocked, "office_only": settings.office_only },
+                "parents": parents,
             }));
         }
         for (a, _) in agents.values() {
@@ -288,6 +442,6 @@ impl Directory {
             entities.push(json!({ "uid": stack_policy::principal(&a.id), "attrs": { "owner": owner, "per_second": a.per_second, "assists": a.assists }, "parents": [] }));
         }
         let engine = Engine::load(version, &schema, &live, Value::Array(entities))?;
-        Ok(Some(Directory { people, agents, sessions, engine }))
+        Ok(Some(Directory { people, agents, groups, sessions, engine }))
     }
 }

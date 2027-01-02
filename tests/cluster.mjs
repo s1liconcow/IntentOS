@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { work } from "./work.mjs";
+import { access, directory, mailchat } from "./workspace.mjs";
 import { Client, newId, newSession, sign } from "../web/client.js";
 import { MemoryObjects, ObjectStore } from "../web/store.js";
 import { KITS } from "../web/manifests.js";
@@ -122,6 +123,7 @@ async function cluster(name) {
 
 const scenarios = {
   ...work,
+  access, directory, mailchat,
 
   // An unmodified program from 2014, with its disk in object storage. Needs root, for its mounts.
   async legacy(c) {
@@ -434,9 +436,9 @@ const scenarios = {
 
     // A private channel is private from everyone, the chief executive and IT included.
     assert.ok((await names("victoria")).includes("chan_finance") && (await names("mei")).includes("chan_finance"));
-    assert.deepEqual(await names("lena"), ["chan_dmlenatomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"]);
-    assert.ok(!(await names("victoria")).includes("chan_dot") && !(await names("sam")).includes("chan_dmlenatomas"));
-    assert.ok((await rows("lena", "desk.chat")).every((m) => ["chan_dmlenatomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"].includes(m.channel)));
+    assert.deepEqual(await names("lena"), ["chan_dmlena_tomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"]);
+    assert.ok(!(await names("victoria")).includes("chan_dot") && !(await names("sam")).includes("chan_dmlena_tomas"));
+    assert.ok((await rows("lena", "desk.chat")).every((m) => ["chan_dmlena_tomas", "chan_dot", "chan_everyone", "chan_requests", "chan_sales"].includes(m.channel)));
     assert.equal((await post("sam", "chan_dot", "hello?")).code, "not_found");
     assert.ok((await post("dot", "chan_dot", "Only Lena sees this")).ok);
     assert.equal((await post("dot", "chan_sales", "Dot isn't in here")).code, "not_found");
@@ -451,7 +453,7 @@ const scenarios = {
     assert.equal((await post("ada", "chan_everyone", "x", { thread: id })).code, "rejected");
     assert.ok((await run("sam", "desk.open_dm", { person: "person_victoria" })).ok);
     assert.equal((await run("victoria", "desk.open_dm", { person: "person_sam" })).code, "rejected");
-    assert.ok((await names("victoria")).includes("chan_dmsamvictoria") && !(await names("mei")).includes("chan_dmsamvictoria"));
+    assert.ok((await names("victoria")).includes("chan_dmsam_victoria") && !(await names("mei")).includes("chan_dmsam_victoria"));
 
     // Budgets: one for each project, in dollars. Work of any kind and approvals draw on the same one, and only some people can change it.
     const use = (p, project, amount, resource = "tokens") => run(p, "desk.use", { project, resource, amount });

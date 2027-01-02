@@ -2,6 +2,8 @@ entity Team;
 entity Person in [Team] = {
   cost_center: String,
   approval_limit: Long,        // minor units of the entity's currency
+  mail_blocked?: Bool,
+  office_only?: Bool,
 };
 entity Agent = { owner: Person, per_second: Long, assists: Bool };
 entity Service;
@@ -42,6 +44,10 @@ action read, write;
 action view_po in [read] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
 action view_ledger in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
 action view_people in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action view_directory_groups in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action view_directory_security in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action manage_directory in [write] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action manage_user in [write] appliesTo { principal: [Person], resource: [Person], context: Session };
 action view_policy in [read] appliesTo { principal: [Person, Agent], resource: [Cell], context: Session };
 action request_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
 action approve_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
@@ -106,7 +112,12 @@ action release_transfer in [write] appliesTo { principal: [Person], resource: [T
 action file_tax in [write] appliesTo { principal: [Person], resource: [Transfer], context: Session };
 action bank_event in [write] appliesTo { principal: [Person], resource: [Transfer], context: Session };
 
-entity Exchange = { owner: Person, channel: String, endpoint: String };
+entity Exchange = {
+  owner: Person, channel: String, endpoint: String,
+  mail_mode?: String, direction?: String, shared?: Bool,
+};
+action configure_mail in [write] appliesTo { principal: [Person], resource: [Cell], context: Session };
+action view_routes in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
 action view_exchange in [read] appliesTo { principal: [Person, Agent], resource: [Exchange], context: Session };
 action exchange in [write] appliesTo { principal: [Person, Agent], resource: [Exchange], context: Session };
 action receive_exchange in [write] appliesTo { principal: [Person], resource: [Exchange], context: Session };

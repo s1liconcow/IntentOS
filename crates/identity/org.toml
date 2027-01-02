@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "org"
-tables    = ["principal", "session", "policy_version"]
+tables    = ["principal", "session", "policy_version", "org_group", "group_member", "directory_audit"]
 linger_ms = 20
 
 [objects.person]
@@ -49,3 +49,97 @@ object = "person"
 [commands."org.promote".body]
 person = { type = "string", min = 1, max = 80 }
 evidence = { type = "string", min = 4, max = 160 }
+
+[commands."org.create_user"]
+action = "manage_directory"
+[commands."org.create_user".body]
+slug = { type = "string", min = 1, max = 32 }
+name = { type = "string", min = 1, max = 100 }
+title = { type = "string", min = 1, max = 100 }
+team = { type = "string", min = 1, max = 12, one_of = ["eng", "finance", "people", "marketing", "sales", "it", "exec"] }
+cost_center = { type = "string", min = 1, max = 12, one_of = ["platform", "finance", "people", "marketing", "sales", "it", "exec"] }
+approval_limit = { type = "integer", min = 0, max = 10000000000, optional = true }
+
+[commands."org.update_user"]
+action = "manage_user"
+object = "person"
+[commands."org.update_user".body]
+person = { type = "string", min = 1, max = 80 }
+name = { type = "string", min = 1, max = 100, optional = true }
+title = { type = "string", min = 1, max = 100, optional = true }
+team = { type = "string", min = 1, max = 12, optional = true, one_of = ["eng", "finance", "people", "marketing", "sales", "it", "exec"] }
+cost_center = { type = "string", min = 1, max = 12, optional = true, one_of = ["platform", "finance", "people", "marketing", "sales", "it", "exec"] }
+approval_limit = { type = "integer", min = 0, max = 10000000000, optional = true }
+
+[commands."org.suspend_user"]
+action = "manage_user"
+object = "person"
+[commands."org.suspend_user".body]
+person = { type = "string", min = 1, max = 80 }
+
+[commands."org.restore_user"]
+action = "manage_user"
+object = "person"
+[commands."org.restore_user".body]
+person = { type = "string", min = 1, max = 80 }
+
+[commands."org.set_user_security"]
+action = "manage_user"
+object = "person"
+[commands."org.set_user_security".body]
+person = { type = "string", min = 1, max = 80 }
+mail_blocked = { type = "boolean" }
+office_only = { type = "boolean" }
+
+[commands."org.issue_session"]
+action = "manage_directory"
+[commands."org.issue_session".body]
+person = { type = "string", min = 1, max = 80 }
+session = { type = "string", min = 5, max = 80 }
+public_key = { type = "string", min = 130, max = 130 }
+place = { type = "string", min = 6, max = 10, one_of = ["office", "abroad", "datacenter"] }
+replace = { type = "string", min = 5, max = 80, optional = true }
+
+[commands."org.revoke_session"]
+action = "manage_directory"
+[commands."org.revoke_session".body]
+session = { type = "string", min = 5, max = 80 }
+
+[commands."org.create_group"]
+action = "manage_directory"
+[commands."org.create_group".body]
+slug = { type = "string", min = 1, max = 32 }
+name = { type = "string", min = 1, max = 100 }
+description = { type = "string", min = 0, max = 250, optional = true }
+mail_blocked = { type = "boolean", optional = true }
+office_only = { type = "boolean", optional = true }
+
+[commands."org.update_group"]
+action = "manage_directory"
+[commands."org.update_group".body]
+group = { type = "string", min = 1, max = 80 }
+name = { type = "string", min = 1, max = 100, optional = true }
+description = { type = "string", min = 0, max = 250, optional = true }
+mail_blocked = { type = "boolean", optional = true }
+office_only = { type = "boolean", optional = true }
+
+[commands."org.add_group_member"]
+action = "manage_directory"
+[commands."org.add_group_member".body]
+group = { type = "string", min = 1, max = 80 }
+person = { type = "string", min = 1, max = 80 }
+
+[commands."org.remove_group_member"]
+action = "manage_directory"
+[commands."org.remove_group_member".body]
+group = { type = "string", min = 1, max = 80 }
+person = { type = "string", min = 1, max = 80 }
+
+[queries."org.groups"]
+action = "view_directory_groups"
+
+[queries."org.sessions"]
+action = "view_directory_security"
+
+[queries."org.audit"]
+action = "view_directory_security"

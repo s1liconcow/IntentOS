@@ -26,3 +26,28 @@ CREATE TABLE policy_version (
   schema  TEXT NOT NULL,
   live    TEXT NOT NULL
 ) STRICT;
+
+CREATE TABLE org_group (
+  group_id    TEXT PRIMARY KEY,
+  slug        TEXT NOT NULL UNIQUE,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL,
+  mail_blocked INTEGER NOT NULL CHECK (mail_blocked IN (0, 1)),
+  office_only  INTEGER NOT NULL CHECK (office_only IN (0, 1))
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE group_member (
+  group_id  TEXT NOT NULL REFERENCES org_group (group_id),
+  person_id TEXT NOT NULL REFERENCES principal (principal_id),
+  PRIMARY KEY (group_id, person_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE directory_audit (
+  ordinal INTEGER PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  object_id TEXT NOT NULL,
+  person_id TEXT,
+  recorded_at INTEGER NOT NULL
+) STRICT;

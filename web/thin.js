@@ -1,7 +1,7 @@
 // Draws any thin app from its manifest. This one file is every generated app's interface.
-import { cents, draw, el, face, isAgent, money, nameOf, onDay, shortDay, whois } from "./ui.js";
-import { DESK, ORG, P, actAs, appOf, ended, run } from "./platform.js";
-import { AGENTS, PEOPLE, day } from "./seed.js";
+import { cents, draw, el, face, money, nameOf, onDay, shortDay, whois } from "./ui.js";
+import { DESK, P, appOf, directoryPeople, run, statusOf } from "./platform.js";
+import { day } from "./seed.js";
 import { origin } from "./origin.js";
 import { arrange } from "./assist.js";
 import { closeWindow, openWindow, retitle, windows } from "./os.js";
@@ -10,11 +10,13 @@ import { spaceOf } from "./spaces.js";
 import { openOrders } from "./windows.js";
 import { btn, choose, delegate, field as label, schedule, workersFor } from "./jobs.js";
 import { application, boardHTML, download } from "./public.js";
-import { review } from "./checks.js";
 import { openWorld } from "./world.js";
 import { openForge } from "./forge.js";
 import { commandButton, inspect, receiptOf, sheet } from "./parts.js";
 import { bench, benchKey, choose as chooseCase } from "./benches.js";
+
+import { directory } from "./directory.js";
+export { endAccess } from "./directory.js";
 
 const formState = new Map(); // what someone is typing, by app, so that a new draft doesn't lose it
 
@@ -24,12 +26,19 @@ export function openApp(id, preview = false) {
   const key = preview ? `${id}:draft` : id;
   return openWindow(key, { title: m.name, glyph: m.icon, accent: m.accent, wide: 1, space: preview ? null : spaceOf(m) }, (w) => {
     const banner = el("div", { className: "banner" }), tabs = el("div", { className: "tabs", aria: { role: "tablist" } }), content = el("div", { className: "content" });
-    const state = { view: 0, adding: false, before: null };
+    const state = { view: 0, adding: false, before: null, directory: directory(id) };
     const filter = el("div", { className: "tools-row" });
     w.showKind = (kind) => {
       const view = appOf(id).live.views.findIndex((v) => v.kind === kind);
       Object.assign(state, { view, adding: false, editing: null, search: "", stage: "" });
       w.update();
+    };
+    w.showDirectory = () => {
+      const view = appOf(id)?.live?.views.findIndex((v) => v.type === "directory");
+      if (view == null || view < 0) return;
+      Object.assign(state, { view, adding: false, editing: null });
+      w.update();
+      w.body.scrollTop = 0;
     };
     w.enter = (kind, values, editing = null) => {
       const view = appOf(id).live.views.findIndex((v) => v.kind === kind);
@@ -48,7 +57,14 @@ export function openApp(id, preview = false) {
 function update(w, id, preview, state, box) {
   const a = appOf(id);
   if (state.person !== P.person) Object.assign(state, { person: P.person, adding: false, editing: null, stage: "", search: "" });
-  if (!a) return;
+  if (!a) {
+    receiptOf(w, id);
+    draw(box.banner, ["hidden", P.viewer], () => []);
+    draw(box.tabs, ["hidden", P.viewer], () => []);
+    draw(box.filter, ["hidden", P.viewer], () => []);
+    draw(box.content, ["hidden", P.viewer], () => el("p", { className: "empty" }, "No app data is available for this session."));
+    return;
+  }
   // Once it's published, the preview gives way to the app itself.
   if (preview && a.live_version === a.draft_version) {
     closeWindow(w.id);
@@ -79,6 +95,12 @@ function update(w, id, preview, state, box) {
       el("p", { className: "empty" }, "No invitations. Interview and performance review requests appear here."));
     return;
   }
+  if (view.type === "directory" && !isDraft) {
+    draw(box.filter, "directory", () => []);
+    draw(box.content, "directory", () => state.directory.root);
+    state.directory.update();
+    return;
+  }
   const all = P.records.filter((r) => r.app === id && r.kind === view.kind);
   draw(box.filter, [id, view, isDraft, P.person, adding, !!all.length], () => {
     if (isDraft || !view.kind || adding) return [];
@@ -95,7 +117,7 @@ function update(w, id, preview, state, box) {
   const rows = all.filter((r) => (!state.stage || r.stage === state.stage) &&
     [r.title, nameOf(r.owner), ...Object.values(r.fields).map(display)].join(" ").toLowerCase().includes(state.search.toLowerCase().trim()));
   const waiting = [...P.pending.values()].filter((p) => p.place === id);
-  draw(box.content, [view, kind, rows, state.editing?.id, state.stage, adding, isDraft, waiting, P.person, view.type === "directory" && P.principals, a.version, m.links, view.type === "bench" && benchKey(id)], () => [
+  draw(box.content, [view, kind, rows, state.editing?.id, state.stage, adding, isDraft, waiting, P.person, a.version, m.links, view.type === "bench" && benchKey(id)], () => [
     adding && kind && form(id, kind, m, isDraft, state, again),
     ...waiting.map((p) => el("p", { className: "waiting", aria: { role: "status" } }, el("b", {}, p.what), ` ${p.why}`)),
     !rows.length && all.length ? el("p", { className: "empty" }, "No matches. Change the search or stage filter.") :
@@ -127,7 +149,7 @@ function form(id, kind, m, isDraft, state, again) {
       commit ? P.forge.filter((c) => c.merged_by).map((c) => [c.oid, c.app + " · " + c.oid.slice(0, 9) + " " + c.message]) :
       link ? P.records.filter((r) => r.app === id && r.kind === f.id &&
       (r.id === typed[f.id] || (f.id === "role" ? ["Open", "Interviewing"].includes(r.stage) : r.stage === "Hired"))).map((r) => [r.id, r.title]) :
-      f.type === "person" ? PEOPLE.map((p) => [p.id, p.name]) : f.options?.map((o) => [o, o]);
+      f.type === "person" ? directoryPeople().filter((p) => p.id === typed[f.id] || statusOf(p.id) === "active").map((p) => [p.id, p.name]) : f.options?.map((o) => [o, o]);
     const prose = ["description", "criteria", "screening", "terms", "goals", "feedback", "skills", "public", "mitigation", "reflection", "notes"].includes(f.id);
     props.disabled = !!editing && (kind.amount === f.id || link || !!editing.approved_by && !["handoff", "success", "next", "asset", "tracking", "notice", "outcome"].includes(f.id));
     if (locked.includes(f.id)) props.disabled = true;
@@ -244,35 +266,7 @@ const LOOKS = {
           el("div", { className: "track", style: { "--today": `${((today + 0.5) / days) * 100}%` } }, inside && el("i", { className: r.approved_by || !kind.steps?.some((s) => s.approve) ? "" : "open", style: { left: `${(a / days) * 100}%`, width: `${((b - a + 1) / days) * 100}%` } })));
       }));
   },
-  /** People and agents come from the directory that signs everyone in, so ending access here ends it everywhere. */
-  directory(_rows, _kind, _m, id) {
-    const me = whois(P.person), it = me.team === "it", stopper = it || me.team === "exec";
-    const changeProfile = (p, action) => {
-      const evidence = el("input", { required: true, minLength: 4, maxLength: 160 });
-      const grant = action === "grant";
-      const what = (grant ? "Grant Engineering access to " : "Promote ") + p.name;
-      sheet(what, [el("form", { className:"world-editor", onsubmit: (e) => {
-        e.preventDefault();
-        document.getElementById("sheet").close();
-        review({ label: grant ? "Grant access" : "Sign promotion", place:id, what, cell:ORG, name:"org."+action, body:{person:p.id,evidence:evidence.value} });
-      }}, el("p",{},grant ? "Standard engineering profile with no spending authority. Demo pay is $5,000 per month." : "Engineering lead with a $5,000 approval limit and $6,000 monthly pay. Enter the review reference without private feedback."),
-        label(grant ? "Employee record ID from Onboarding" : "Shared review ID from Performance",evidence),el("button",{className:"primary"},"Review change"))]);
-    };
-    const person = (p) => el("article", { className: `badge ${ended(p.id) ? "gone" : ""}` }, face(p.id), el("div", {}, el("h4", {}, p.name), el("p", {}, p.title), el("p", { className: "soft" }, ended(p.id) ? "Access ended" : isAgent(p.id) ? `Acts for ${nameOf(p.owner)}` : p.approval_limit ? `Approves up to ${money(p.approval_limit)}` : "No approval limit")),
-      it && !ended(p.id) && p.team === "pending" && btn("Grant Engineering access", () => changeProfile(p, "grant")),
-      me.team === "exec" && !ended(p.id) && p.profile === "engineer" && btn("Promote to lead", () => changeProfile(p, "promote")),
-      !ended(p.id) && p.id !== P.person && (isAgent(p.id) ? stopper || p.owner === P.person : it) && el("button", { type: "button", className: "quiet", data: { key: `end-${p.id}` }, onclick: () => endAccess(p.id, id) }, isAgent(p.id) ? "Stop" : "End access"),
-      !ended(p.id) && !isAgent(p.id) && p.id !== P.person && el("button", { type: "button", className: "quiet", data: { key: `be-${p.id}` }, onclick: () => actAs(p.id) }, "Act as"));
-    return [
-      el("p", { className: "soft" }, it ? "You're in IT, so you can end someone's access. It stops working in every app within about a second." : "Sam Idowu can grant or end access. Victoria Hale can sign a promotion using a shared performance review."),
-      el("h3", {}, "People"), el("div", { className: "badges" }, ...PEOPLE.map((p) => person(P.principals.find((row)=>row.id===p.id) ?? p))),
-      el("h3", {}, "Agents"), el("div", { className: "badges" }, ...AGENTS.map(person)),
-    ];
-  },
 };
-export const endAccess = (who, place) => (isAgent(who)
-  ? run(ORG, "org.end_agent", { agent: who }, { what: `Stop ${nameOf(who)}`, place })
-  : run(ORG, "org.end_person", { person: who }, { what: `End ${nameOf(who)}'s access`, place }));
 
 function actions(r, kind, id) {
   const start = (name, fields, record) => windows.get(id)?.enter(name, fields, record);

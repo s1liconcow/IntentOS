@@ -431,3 +431,61 @@ mark { color: inherit; border-radius: 3px; background: #ffd9d2; box-shadow: inse
 #practice code { display:block; font-size:12px; color:var(--good); white-space:pre-wrap; overflow-wrap:anywhere; }
 #practice[data-result="failed"] [role="status"] { color:var(--bad); }
 #practice a, .world a { color:var(--accent); font-weight:600; }
+
+/* People Directory */
+#people .account-directory { color: var(--accent); border-block-end: 1px solid var(--line); border-radius: 0; margin-bottom: 6px; }
+.directory { display: flex; flex-direction: column; gap: 14px; }
+.directory-tabs { border-block-end: 1px solid var(--line); padding-block-end: 8px; }
+.directory-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.directory-toolbar:empty { display: none; }
+.directory-toolbar input, .directory-toolbar select { flex: 1 1 12rem; min-width: 0; }
+.directory-list { display: grid; gap: 12px; }
+.directory-users { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 10px; }
+.directory-user, .directory-group {
+  min-width: 0; background: var(--lift); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px; display: flex; flex-direction: column; align-items: stretch; gap: 11px;
+}
+.directory-user > div { flex: none; }
+.directory-user > .acts { margin-block-start: auto; }
+.directory-profile, .directory-group header { display: flex; align-items: flex-start; gap: 9px; }
+.directory-profile > div, .directory-group header > div { flex: 1; min-width: 0; }
+.directory-profile h4, .directory-group h4 { font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
+.directory-email { color: var(--soft); overflow-wrap: anywhere; font-size: 13px; }
+.directory-state { align-self: flex-start; flex: none; border-radius: 999px; border: 1px solid var(--line); color: var(--soft); font-size: 12px; padding: 2px 7px; }
+.directory-state[data-state="active"] { color: var(--good); }
+.directory-facts { display: grid; gap: 7px 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); font-size: 13px; }
+.directory-facts dt { color: var(--soft); font-size: 12px; }
+.directory-facts dd { overflow-wrap: anywhere; }
+.directory-glyph { display: grid; place-items: center; width: 34px; height: 34px; background: var(--solid); border-radius: 8px; color: var(--accent); flex: none; }
+.directory-members { display: grid; gap: 4px; }
+.directory-members li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-block: 5px; border-block-start: 1px solid var(--line); font-size: 14px; }
+.directory-members button { margin-inline-start: auto; min-height: 30px; font-size: 13px; }
+.directory-restrictions { display: flex; align-items: center; gap: 7px; color: var(--soft); }
+.directory-table th, .directory-table td { padding-inline-end: 12px; vertical-align: top; }
+.directory-table tbody th { font-size: 14px; color: var(--ink); }
+.directory-table small, .directory-table code { display: block; color: var(--soft); }
+.directory-table .acts { min-width: max-content; }
+.directory-editor { display: grid; gap: 12px; margin-block-start: 12px; }
+.directory-editor textarea { width: 100%; resize: vertical; }
+.directory-address { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.directory-address input { flex: 1 1 10rem; min-width: 0; }
+.directory-editor .error:empty { display: none; }
+
+/* Email routing and the shared chat composer. */
+#sheet:has(.mail-panel) { width:min(620px, calc(100vw - 24px)); }
+.mail-panel { display:grid; gap:16px; }
+.mail-editor .error:empty, .mail-editor [hidden] { display:none; }
+.mail-editor :is(input,select,textarea) { width:100%; }
+.mail-editor input[type=file] { padding:7px 8px; font-size:13px; }
+.mail-editor textarea { resize:vertical; min-height:94px; }
+.mail-editor summary { cursor:pointer; }
+.world .mail-route { flex-flow:row wrap; justify-content:space-between; gap:12px; align-items:center; }
+.mail-route .acts { align-items:center; max-width:100%; }
+.mail-route select { width:auto; min-width:0; flex:1; }
+.mail-meta { display:grid; padding:6px 10px; margin:6px 0; border-radius:6px; background:var(--lift); border-left:3px solid var(--accent); }
+.mail-meta span,.mail-meta small { font-size:13px; color:var(--soft); }
+.mail-meta svg { vertical-align:middle; margin-right:4px; }
+#chat .mail-acts { margin:6px 0; gap:5px; }
+#chat .mail-acts button { font-size:13px; padding:3px 8px; min-height:28px; }
+#chat-topic { overflow-wrap:anywhere; }
+#check .read p { white-space:pre-line; overflow-wrap:anywhere; }

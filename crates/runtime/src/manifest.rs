@@ -132,7 +132,22 @@ pub enum Field {
         #[serde(default)]
         one_of: Vec<String>,
     },
-    Integer { min: i64, max: i64 },
+    Integer {
+        min: i64,
+        max: i64,
+        #[serde(default)]
+        optional: bool,
+    },
+    Boolean {
+        #[serde(default)]
+        optional: bool,
+    },
+}
+
+impl Field {
+    fn optional(&self) -> bool {
+        matches!(self, Self::String { optional: true, .. } | Self::Integer { optional: true, .. } | Self::Boolean { optional: true })
+    }
 }
 
 impl Manifest {
@@ -168,7 +183,7 @@ impl CommandSpec {
         }
         for (name, rule) in &self.body {
             let value = match (fields.get(name), rule) {
-                (None, Field::String { optional: true, .. }) => continue,
+                (None, _) if rule.optional() => continue,
                 (v, _) => v.ok_or(format!("{name} is missing"))?,
             };
             match rule {
@@ -182,12 +197,14 @@ impl CommandSpec {
                         return Err(format!("{name} must be {min} to {max} characters"));
                     }
                 }
-                Field::Integer { min, max } => {
+                Field::Integer { min, max, .. } => {
                     let n = value.as_i64().ok_or(format!("{name} must be a whole number"))?;
                     if n < *min || n > *max {
                         return Err(format!("{name} must be between {min} and {max}"));
                     }
                 }
+                Field::Boolean { .. } if !value.is_boolean() => return Err(format!("{name} must be true or false")),
+                Field::Boolean { .. } => {}
             }
         }
         Ok(())
@@ -207,13 +224,13 @@ impl CommandSpec {
                         }
                         s
                     }
-                    Field::Integer { min, max } => json!({ "type": "integer", "minimum": min, "maximum": max }),
+                    Field::Integer { min, max, .. } => json!({ "type": "integer", "minimum": min, "maximum": max }),
+                    Field::Boolean { .. } => json!({ "type": "boolean" }),
                 };
                 (name.clone(), schema)
             })
             .collect();
-        let optional = |f: &Field| matches!(f, Field::String { optional: true, .. });
-        let required: Vec<_> = self.body.iter().filter(|(_, f)| !optional(f)).map(|(name, _)| name).collect();
+        let required: Vec<_> = self.body.iter().filter(|(_, f)| !f.optional()).map(|(name, _)| name).collect();
         json!({ "type": "object", "required": required, "properties": properties, "additionalProperties": false })
     }
 }

@@ -26,6 +26,12 @@ Fifty checks use app commands, simulations of specific outside services or both.
 | 70–76 | Git revision, sandbox result, release read-back, status withdrawal, containment and rotation counts | Forge, App store, Incident log, Public sites, Operations |
 | 77–84 | Versioned document, recurring agent checkpoint, import, private receipt, local model suggestion, reporting, restore and eligibility drill | Artifacts, Forge, Activity, Operations |
 
+## Check workspace access and mail
+
+Use the [directory and mail walkthrough](../README.md#administer-the-workspace) on the regular desktop. The additional access checks run separately from the 84 journeys. Try receiving the [sample order](order.eml) as Lena, replying as Tomas and looking for the conversation as Sam. Sam can change routing from the office. Reading the conversation requires Sales membership.
+
+The node checks membership both for the channel and for access to a personal transport receipt linked to it. Removing a member cuts off those reads and pending deliveries. Replication between the two nodes takes time. Chat and mail reads fail closed once the directory is more than five seconds stale. Revocation cannot recall downloaded messages or copies made outside the demo.
+
 ## Follow one employee
 
 1. As Nadia, create an Engineering role and have Victoria approve it. Publish it. As Nadia, simulate an application from **Mina Farahani** in Public sites. Review the received fields in Activity before importing them. Fill the interview and offer fields in People. Obtain approval, accept the offer and start onboarding.
@@ -51,7 +57,9 @@ The company owns its workflows. Mock counterparties provide transport responses,
 ```sh
 ./build.sh native
 RECEIPTS=/tmp/receipts.json node tests/cluster.mjs enterprise outside banking departments
+node tests/cluster.mjs directory access mailchat
+node tests/email.mjs
 ./build.sh
 node serve.mjs &
-node tests/page.mjs "" practice outside recruiting employment recurring
+node tests/page.mjs "" practice outside recruiting employment recurring directory mailchat
 ```

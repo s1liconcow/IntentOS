@@ -31,6 +31,21 @@ when { principal in Team::"finance" || principal in Team::"exec" };
 @id("people.view") @kind("permission") @about("Everyone sees the directory")
 permit (principal is Person, action == Action::"view_people", resource is Cell);
 
+@id("directory.groups") @kind("permission") @about("Staff can look up groups and their members")
+permit (principal is Person, action == Action::"view_directory_groups", resource is Cell);
+
+@id("directory.admin") @kind("permission") @about("In the office, IT and executives manage accounts and groups and inspect directory security")
+permit (principal is Person, action in [Action::"manage_directory", Action::"manage_user", Action::"view_directory_security"], resource)
+when { (principal in Team::"it" || principal in Team::"exec") && context.place == "office" };
+
+@id("directory.other_user") @kind("permission") @about("Directory administrators cannot use administration to change their own account")
+forbid (principal is Person, action == Action::"manage_user", resource is Person)
+when { resource == principal };
+
+@id("directory.security_current") @kind("place") @about("Security records require a current directory")
+forbid (principal, action == Action::"view_directory_security", resource is Cell)
+when { context.policy_age > 5 };
+
 @id("policy.view") @kind("permission") @about("Everyone can read the rules")
 permit (principal, action == Action::"view_policy", resource is Cell);
 
@@ -339,6 +354,31 @@ permit (principal is Person, action == Action::"answer_prompt", resource is Prom
 when { resource.reviewer == principal };
 
 // Outside world. A demo operator can request a simulated outcome, never set the ledger directly.
+@id("mail.routing") @kind("permission") @about("IT and executive staff in the office can manage shared addresses without reading their mail")
+permit (principal is Person, action in [Action::"configure_mail", Action::"view_routes"], resource is Cell)
+when { (principal in Team::"it" || principal in Team::"exec") && context.place == "office" && context.policy_age <= 5 };
+
+@id("mail.account") @kind("permission") @about("An account restricted from external email cannot send, receive or delegate it")
+forbid (principal is Person, action in [Action::"exchange", Action::"receive_exchange"], resource is Exchange)
+when { ["email","inbox"].contains(resource.channel) && principal has mail_blocked && principal.mail_blocked };
+
+@id("mail.direction") @kind("permission") @about("The mailbox must allow this direction when queuing, delivering and receiving replies")
+forbid (principal, action in [Action::"exchange", Action::"receive_exchange"], resource is Exchange)
+when { resource has direction && resource has mail_mode &&
+    !(resource.mail_mode == "both" || resource.mail_mode == resource.direction) };
+
+@id("mail.shared") @kind("agent") @about("Only people use a shared mailbox. Signed assistants can send personal mail")
+forbid (principal is Agent, action == Action::"exchange", resource is Exchange)
+when { resource has shared && resource.shared };
+
+@id("directory.location") @kind("place") @about("An office-only account cannot use an overseas session")
+forbid (principal is Person, action, resource)
+when { context.place == "abroad" && principal has office_only && principal.office_only };
+
+@id("channel.current") @kind("place") @about("Chat, channel history and mail require a current directory")
+forbid (principal, action in [Action::"view_channel", Action::"view_exchange"], resource)
+when { context.policy_age > 5 };
+
 @id("bank.feed") @kind("permission") @about("Only Finance and the chief executive see the bank statement")
 permit (principal is Person, action == Action::"view_bank", resource is Cell)
 when { principal in Team::"finance" || principal in Team::"exec" };

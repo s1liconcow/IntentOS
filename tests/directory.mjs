@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+
+export async function directoryScenario({ page, shot, as, intact }) {
+  const modal = page.locator("#sheet");
+  const people = page.getByRole("region", { name: "People", exact: true });
+  const click = (inBox, name) => inBox.getByRole("button", { name, exact: true }).click();
+  const tab = (name) => people.getByRole("tab", { name, exact: true }).click();
+  const fill = (name, value) => modal.getByLabel(name).fill(value);
+  const user = people.locator('[data-person="person_alex"]');
+  const group = people.locator('[data-group="group_ops"]');
+  const leaveModal = () => modal.waitFor({ state: "hidden" });
+  const waitForAccount = (id) => page.waitForFunction((id) => desk.P.person === id && desk.P.principals.some((r) => r.id === id), id);
+  const hasChannel = (present) => page.waitForFunction((present) => desk.P.channels.some((c) => c.id === "chan_group_ops") === present, present);
+
+  await page.click("#me");
+  await click(page.locator("#people"), "Open People Directory");
+  await click(people, "Add user");
+  await fill("Full name", "Alex Serrano");
+  await fill("Job title", "Platform operator");
+  await fill("Username", "alex");
+  await click(modal, "Create user");
+  await leaveModal();
+  await user.getByText("alex@halden.test", { exact: true }).waitFor();
+  await user.getByText("Needs a session", { exact: true }).waitFor();
+  await click(user, "Edit profile");
+  await fill("Job title", "Site reliability engineer");
+  await click(modal, "Save profile");
+  await leaveModal();
+  await user.getByText("Site reliability engineer", { exact: true }).waitFor();
+
+  await click(user, "Manage sessions");
+  await click(people, "Enroll session");
+  await click(modal, "Enroll device");
+  await leaveModal();
+  const active = people.locator("tr", { hasText: "Active" });
+  await active.getByText("Office", { exact: true }).waitFor();
+  const first = await active.getAttribute("data-session");
+  await click(active, "Rotate session");
+  await click(modal, "Rotate key");
+  await leaveModal();
+  await people.locator(`[data-session="${first}"]`).getByText("Revoked", { exact: true }).waitFor();
+  assert.notEqual(await active.getAttribute("data-session"), first);
+  await click(people, "Enroll session");
+  await modal.getByLabel("Session location").selectOption("abroad");
+  await click(modal, "Enroll device");
+  await leaveModal();
+  await people.locator("tr", { hasText: "Active" }).getByText("Travel", { exact: true }).waitFor();
+
+  await tab("Groups");
+  await click(people, "Create group");
+  await fill("Group name", "Operations");
+  await fill("Group username", "ops");
+  await fill("Description", "Group mail and incident coordination");
+  await click(modal, "Create group and channel");
+  await leaveModal();
+  await group.getByText("group-ops@halden.test", { exact: true }).waitFor();
+  await click(group, "Add member");
+  await modal.getByLabel("Person").selectOption("person_alex");
+  await click(modal, "Add member");
+  await leaveModal();
+  await group.getByText("Alex Serrano", { exact: true }).waitFor();
+  await hasChannel(true);
+  await click(group, "Open group chat");
+  await page.locator("#chat-title").getByText("Operations", { exact: true }).waitFor();
+  await shot("groups");
+
+  await tab("Audit log");
+  await people.getByText("Group member added", { exact: true }).first().waitFor();
+  await people.getByText("Alex Serrano · Operations", { exact: true }).waitFor();
+  await people.getByText("Session revoked", { exact: true }).first().waitFor();
+  await as(page, "Alex Serrano");
+  await hasChannel(true);
+  await people.getByText(/audit log is available to IT and executive administrators/).waitFor();
+
+  // Reload the same tab as Alex. Both the selected identity and its registered signing key persist.
+  await page.reload();
+  await waitForAccount("person_alex");
+  await hasChannel(true);
+  await as(page, "Ada Okafor");
+  await hasChannel(false);
+  await as(page, "Victoria Hale");
+  await page.click("#me");
+  await click(page.locator("#people"), "Open People Directory");
+  await tab("Groups");
+  await click(group, "Edit group");
+  await modal.getByLabel("Block email for members and this group channel").check();
+  await modal.getByLabel("Require office sessions for members").check();
+  await click(modal, "Save group");
+  await leaveModal();
+  await group.getByText("Email blocked · Office sessions required").waitFor();
+  await tab("Users");
+  await user.getByText("Email blocked by group · Office only by group").waitFor();
+  await click(user, "Security settings");
+  await modal.getByLabel(/^Block email/).check();
+  await click(modal, "Save security settings");
+  await leaveModal();
+  await user.getByText("Email blocked · Office only by group").waitFor();
+
+  await click(user, "Suspend");
+  await click(modal, "Suspend account");
+  await leaveModal();
+  await user.getByText("Suspended", { exact: true }).waitFor();
+  await click(user, "Restore access");
+  await click(modal, "Restore account");
+  await leaveModal();
+  await user.getByText("Needs a session", { exact: true }).waitFor();
+
+  await click(user, "Manage sessions");
+  await click(people, "Enroll session");
+  await click(modal, "Enroll device");
+  await leaveModal();
+  await active.getByText("Office", { exact: true }).waitFor();
+  await click(active, "Revoke session");
+  await click(modal, "Revoke session");
+  await leaveModal();
+  await active.waitFor({ state: "hidden" });
+  await tab("Audit log");
+  await people.getByText("User restored", { exact: true }).first().waitFor();
+  await shot("audit");
+  await intact(page);
+}

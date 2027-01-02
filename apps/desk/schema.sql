@@ -53,8 +53,10 @@ CREATE TABLE channel (
   channel_id TEXT PRIMARY KEY REFERENCES object (object_id),
   name       TEXT    NOT NULL,
   topic      TEXT    NOT NULL,
-  kind       TEXT    NOT NULL CHECK (kind IN ('open','team','direct','assistant')),
-  members    TEXT    NOT NULL CHECK (json_valid(members))  -- {"teams", "people", "agents"}
+  kind       TEXT    NOT NULL CHECK (kind IN ('open','team','direct','assistant','group','mail')),
+  members    TEXT    NOT NULL CHECK (json_valid(members)),  -- {"teams", "people", "agents"}
+  address    TEXT    UNIQUE,
+  mail_mode  TEXT    NOT NULL CHECK (mail_mode IN ('off','in','out','both'))
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE message (
@@ -66,7 +68,9 @@ CREATE TABLE message (
   acting_for TEXT,                           -- the person, when an agent speaks
   said_at    INTEGER NOT NULL,
   text       TEXT    NOT NULL,
-  about_id   TEXT                            -- a record, app or artifact to show with it
+  about_id   TEXT,                           -- a record, app or artifact to show with it
+  mail_link  TEXT    REFERENCES exchange (exchange_id),
+  direction  TEXT    CHECK (direction IN ('in','out'))
 ) STRICT;
 CREATE INDEX message_by_channel ON message (channel_id, ordinal);
 
@@ -184,5 +188,10 @@ CREATE TABLE exchange (
   endpoint TEXT NOT NULL,
   message TEXT NOT NULL,
   status TEXT NOT NULL,
-  result TEXT NOT NULL
+  result TEXT NOT NULL,
+  mailbox TEXT,
+  subject TEXT,
+  root TEXT,
+  internet_id TEXT,
+  UNIQUE (mailbox, internet_id)
 ) STRICT, WITHOUT ROWID;

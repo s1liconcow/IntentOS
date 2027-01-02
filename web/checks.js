@@ -45,6 +45,12 @@ function facts(r, ask) {
     const data = JSON.parse(x.message);
     return [spec.label, data.reference, spec.left+" · "+data.units, spec.right+" · "+data.value, x.result].filter(Boolean).join(" · ");
   }
+  if (r.action === "exchange" && ask.body.mailbox) {
+    const b = ask.body, incoming = b.channel === "inbox";
+    return [incoming ? "Unverified incoming email" : "Simulated outbound email",
+      incoming ? b.endpoint+" → "+b.mailbox : b.mailbox+" → "+b.endpoint,
+      b.subject, b.message].join("\n");
+  }
   if (r.action === "exchange") return `Simulation only · ${a.channel} · ${a.endpoint}\n${ask.body.message}`;
   if (r.action === "release_transfer" || r.action === "file_tax") {
     const t = P.transfers.find((x) => x.id === ask.body.transfer);
@@ -92,6 +98,8 @@ function automatic(r, ask) {
 /** Opens the checks for a command. Resolves once the person has decided. */
 export function review({ label, cell, name, body, what, place, about }) {
   const box = $("check"), helper = helperOf(P.person), as = P.person;
+  const request = box.request = Symbol(), viewer = P.viewer;
+  const current = () => box.open && box.request === request && viewer === P.viewer;
   const shut = el("button", { type: "button", className: "wbtn", aria: { label: "Close" }, onclick: () => box.close() }, "✕");
   const head = (small) => el("header", {}, el("div", {}, el("h2", {}, what), el("p", { className: "soft" }, small)), shut);
   box.replaceChildren(head("Asking a node what the rules say…"));
@@ -100,13 +108,14 @@ export function review({ label, cell, name, body, what, place, about }) {
   const go = async (ev, command = name) => {
     ev.currentTarget.disabled = true;
     const r = await run(cell, command, body, { what, place, as });
+    if (!current()) return;
     if (r.ok) { box.done?.(r); return box.close(); }
     box.querySelector(".outcome").textContent = `Refused. ${r.receipt.why}`;
     ev.target.disabled = false;
   };
   const t = performance.now();
   check(cell, name, body).then((got) => {
-    if (!box.open) return;
+    if (!current()) return;
     if (!got.ok) return box.replaceChildren(head("The rules couldn't be checked."), el("p", { className: "error" }, `${got.message[0].toUpperCase()}${got.message.slice(1)}.`));
     const r = got.answer, order = (c) => (c.forbids && c.met ? 0 : c.met ? 1 : c.forbids ? 2 : 3), checks = [...r.checks].sort((a, b) => order(a) - order(b)), stops = checks.filter((c) => c.forbids && c.met);
     const could = r.could.filter((p) => !ended(p));

@@ -9,6 +9,7 @@ mod prompts;
 mod forge;
 mod workflow;
 mod outside;
+mod mail;
 mod procedures;
 
 wit_bindgen::generate!({ path: "../../wit", world: "app" });
@@ -52,8 +53,8 @@ const RECORD: &str = "id app kind title owner cost_center amount stage fields ap
 const RECORDS: &str = "SELECT record_id, app_id, kind, title, owner, cost_center, amount, stage, fields, approved_by, made_by, revision, (SELECT public_id FROM listing WHERE listing.record_id=record.record_id) FROM record";
 const WORK: &str = "id engine version input output findings app kind";
 const WORKS: &str = "SELECT record_id, engine, version, input, output, findings, app_id, kind FROM work JOIN record USING (record_id)";
-const CHANNEL: &str = "id name topic kind members";
-const CHANNELS: &str = "SELECT channel_id, name, topic, kind, members FROM channel";
+const CHANNEL: &str = "id name topic kind members address mail_mode";
+const CHANNELS: &str = "SELECT channel_id, name, topic, kind, members, address, mail_mode FROM channel";
 const PROJECT: &str = "id name cost_center app earns cap";
 const PROJECTS: &str = "SELECT project_id, name, cost_center, app_id, earns, cap FROM project";
 const BLOCK: &str = "id version content by for suggestion suggested_by position";
@@ -224,6 +225,7 @@ impl Guest for Desk {
             channel(str_of(&found, "id")?)
         };
         let row = match id.split('_').next().unwrap_or_default() {
+            "mailbox" => return Ok(mail::route(id.strip_prefix("mailbox_").unwrap_or_default())?.to_string()),
             "agent" => return Ok(json!({"type":"Agent","id":id}).to_string()),
             "link" => return Ok(outside::resource(id)?.to_string()),
             "ask" => return Ok(prompts::resource(id)?.to_string()),
@@ -337,13 +339,19 @@ impl Guest for Desk {
                 tables::execute("UPDATE project SET cap = ? WHERE project_id = ?", &[n("amount"), s("project")])?;
             }
             "desk.channel_opened" => {
-                let v = [s("id"), s("name"), s("topic"), s("kind"), text(p["members"].to_string())];
-                tables::execute("INSERT INTO channel VALUES (?, ?, ?, ?, ?)", &v)?;
+                let v = [s("id"), s("name"), s("topic"), s("kind"), text(p["members"].to_string()), s("address"),
+                    text(p["mail_mode"].as_str().unwrap_or("off"))];
+                tables::execute("INSERT INTO channel VALUES (?, ?, ?, ?, ?, ?, ?)", &v)?;
+            }
+            "desk.channel_mail_changed" => {
+                tables::execute("UPDATE channel SET mail_mode=? WHERE channel_id=?", &[s("mode"), text(&ev.object)])?;
             }
             "desk.message_posted" | "desk.message_imported" => {
                 let (author, at) = if ev.kind == "desk.message_posted" { (text(&ev.actor), Value::Integer(ev.recorded_at)) } else { (s("author"), n("at")) };
-                let v = [Value::Integer(ev.ordinal as i64), s("id"), s("channel"), s("thread"), author, s("for"), at, s("text"), s("about")];
-                tables::execute("INSERT INTO message VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", &v)?;
+                let mail = |k: &str| p["mail"][k].as_str().map_or(Value::Null, text);
+                let author = if p["mail"]["direction"] == "in" { mail("endpoint") } else { author };
+                let v = [Value::Integer(ev.ordinal as i64), s("id"), s("channel"), s("thread"), author, s("for"), at, s("text"), s("about"), mail("link"), mail("direction")];
+                tables::execute("INSERT INTO message VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", &v)?;
             }
             "desk.artifact_made" => {
                 let v = [s("id"), s("kind"), s("title"), s("channel"), s("owner"), s("by")];
@@ -406,6 +414,7 @@ impl Guest for Desk {
         let out = match name.as_str() {
             "desk.prompts" => prompts::list()?,
             "desk.exchanges" => outside::list()?,
+            "desk.routes" => mail::routes()?,
             "desk.jobs" => jobs::list()?,
             "desk.forge" => forge::list()?,
             "desk.board" => workflow::board()?,
@@ -429,12 +438,7 @@ impl Guest for Desk {
             }
             "desk.projects" => described(projects()?),
             "desk.channels" => described(rows(&format!("{CHANNELS} ORDER BY channel_id"), &[], CHANNEL)?),
-            "desk.chat" => {
-                let sql = "SELECT message_id, channel_id, thread_id, author, acting_for, said_at, text, about_id FROM message ORDER BY ordinal DESC LIMIT 400";
-                let mut found = in_channels(rows(sql, &[], "id channel thread author for at text about")?)?;
-                found.reverse();
-                json!(found)
-            }
+            "desk.chat" => mail::chat()?,
             "desk.artifacts" => {
                 let sql = "SELECT artifact_id, kind, title, channel_id, owner, made_by FROM artifact ORDER BY title";
                 let mut list = in_channels(rows(sql, &[], "id kind title channel owner made_by")?)?;
@@ -456,7 +460,9 @@ impl Desk {
         match cmd.name.as_str() {
             "desk.exchange" => outside::send(cmd,&body,person),
             "desk.authorize" => outside::authorize(&body),
-            "desk.simulate" => outside::reply(&body),
+            "desk.simulate" => outside::reply(cmd,&body),
+            "desk.open_group" => mail::open_group(str_of(&body,"group")?),
+            "desk.set_channel_mail" => mail::configure(&body),
             "desk.respond" => prompts::respond(&body),
             "desk.delegate" => jobs::sign(cmd,body),
             "desk.cancel_job" => jobs::cancel(&body),
@@ -606,7 +612,7 @@ impl Desk {
                 }
                 let mut two = [person, other];
                 two.sort();
-                let id = format!("chan_dm{}{}", &two[0][7..], &two[1][7..]);
+                let id = format!("chan_dm{}_{}", &two[0][7..], &two[1][7..]);
                 if channel(&id).is_ok() {
                     return Err(no("rejected", "you already have that conversation"));
                 }

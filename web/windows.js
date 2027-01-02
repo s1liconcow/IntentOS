@@ -159,10 +159,7 @@ export const openEngine = () => openWindow("engine", { title: "Engine room", gly
     const slots = [...P.slots.values()];
     chain.textContent = !slots.length ? "Empty" : P.problems.length ? `The log is broken: ${P.problems[0]}` : `This page checked all ${slots.length} log slots itself, straight from storage, and the chain is intact.`;
     const visible = new Set([P.prompts, P.records, P.jobs, P.tickets, P.exchanges, P.transfers, P.messages, P.artifacts, P.orders, P.projects, P.forge, P.apps, P.channels].flat().map((r) => r.id));
-    const profiles = ["exec","it"].includes(whois(P.person).team);
-    const all = events().filter((e) => e.actor !== "service_setup" && (e.cell === ORG
-      ? profiles || !["org.access_granted","org.person_promoted"].includes(e.type)
-      : visible.has(e.object)));
+    const all = events().filter((e) => e.actor !== "service_setup" && (e.cell === ORG || visible.has(e.object)));
     more.hidden = all.length <= shown;
     draw(log, [P.person, all.map((e) => e.id), shown], () => all.slice(0, shown).map((e) => el("li", {}, el("details", {}, el("summary", {}, face(e.actor, "tiny"), el("span", {}, say(e), el("small", {}, `${clock(e.at * 1000)}, ${e.cell} slot ${e.slot}${e.for ? `, for ${nameOf(e.for)}` : ""}`))), el("pre", {}, JSON.stringify({ ...e, at: undefined }, null, 1))))));
   } };
@@ -173,6 +170,7 @@ export const openEngine = () => openWindow("engine", { title: "Engine room", gly
 export const openWelcome = () => openWindow("welcome", { title: "Welcome to the 52nd floor", glyph: "view", accent: "#e8925a" }, (w) => {
   const state = el("div", { className: "boot", aria: { role: "status" } });
   const go = (label, note, f) => el("li", {}, el("button", { type: "button", onclick: f }, el("b", {}, label), el("span", {}, note)));
+  const assistant = el("li");
   w.foot.append(el("span", {}, "People, companies and history here are made up."));
   return { body: el("div", { className: "body welcome" },
     el("h3", {}, "Your company's software, written by agents and held to one set of rules"),
@@ -181,7 +179,7 @@ export const openWelcome = () => openWindow("welcome", { title: "Welcome to the 
       go("Put the departments to work", "Nine cases across five floors. Hand them to the agents, then sign off what holds up.", () => { closeWindow("welcome"); openBuilding(); }),
       go("Go down to Engineering", "Hunt a bug through 22 builds, then let the fixed one out a step at a time.", () => { closeWindow("welcome"); visit("platform"); }),
       go("Watch an app being made", "Nadia needs one. The agents are drafting it in a thread, and you can change it.", () => { closeWindow("welcome"); openShop(); showChat(REQUESTS, P.messages.some((m) => m.id === "msg_storya00") ? "msg_storya00" : null); }),
-      go("Ask your chief of staff", "Wren knows what's waiting for you and who's near their budget.", () => { closeWindow("welcome"); showChat(chanOf(helperOf(P.person))); }),
+      assistant,
       go("Sign off a deal", "See every rule that bears on it first. Then act as Lena and try the same.", () => { closeWindow("welcome"); openApp("app_crm"); }),
       go("Follow the money", "One dollar budget for each project, and what approvals, tokens, memory, compute and storage took from it.", () => { closeWindow("welcome"); openResources(); }),
       go("Run something old", "A help desk program from 2014 that has never heard of any of this, held to the same rules.", () => { closeWindow("welcome"); openTickets(); }),
@@ -192,6 +190,10 @@ export const openWelcome = () => openWindow("welcome", { title: "Welcome to the 
       el("p", {}, "Staged: no AI model is called. Colleagues and the agents in the chat follow a script, and a department's agent follows a short method that reads what the engine found and picks what to try next. Its cases are invented, including the traffic in Release watch, and nothing is sent, paid or deployed. An agent's token use is a made-up number charged to a real budget. The day-by-day charts are invented, and budgets don't start again each month. Storage is this browser. Picking a person stands in for signing in, and picking a place stands in for knowing where they are."),
       el("p", {}, "The kernel is ", el("a", { href: "https://github.com/pithings/unkernel" }, "unkernel"), " (MIT and GPL-2.0), a build of Linux for WebAssembly."))),
   update() {
+    const helper = helperOf(P.person);
+    assistant.hidden = !helper;
+    draw(assistant, helper ?? "none", () => helper && go("Ask your assistant", `${nameOf(helper)} knows what's waiting for you.`,
+      () => { closeWindow("welcome"); showChat(chanOf(helper)); }).firstElementChild);
     draw(state, [P.ready, health(), P.boot.got], () => P.ready ? el("p", {}, el("span", { className: "dot good" }), ` ${health()}. Two nodes are serving this desk.`) : P.failed ? el("p", { className: "error" }, P.failed) : [el("progress", { max: 1, value: P.boot.total ? P.boot.got / P.boot.total : 0 }), el("p", {}, health())]);
   } };
 });
