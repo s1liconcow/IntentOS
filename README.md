@@ -8,7 +8,7 @@ You need Chrome or Edge 137, Firefox 153 or Safari 27, or later. This version wa
 
 For a built zip, run `python3 -m http.server 8787 --bind 127.0.0.1` in the unzipped folder, then open <http://localhost:8787>.
 
-To build from source, run `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists what it needs.
+To build from source, run `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists what it needs. The build splits large runtime files into parts of at most 3,000,000 bytes so each base64 upload fits within a 4 MiB connector request. Keep `asset-parts.json` and the numbered files together. The browser reassembles them in order before decompression or WebAssembly compilation.
 
 The company is initialized with the current Cedar policy and agent scopes. This build reuses `intentos-desk-8`. On upgrade, existing users get a default organizational unit based on their department. Setup adds missing sample groups once and skips any group ID that is already in use. It leaves v7 and earlier IndexedDB stores in place.
 
@@ -136,7 +136,7 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 | `node tests/email.mjs && node tests/page.mjs "" directory mailchat inbound scopes` | Directory, policy inheritance, message routing, chat replies, private notes and export. Start the local server first |
 | `./build.sh native && RECEIPTS=/tmp/receipts.json node tests/cluster.mjs enterprise banking outside departments` | All 84 journeys and negative tests for signed handoffs, policy, privacy, stale bank attempts and department dependencies |
 | `node tests/page.mjs "" practice outside` | Rehearse in two browser kernels, verify the receipt download and test manual sign-off, delivery, payroll and bank reconciliation. Start `node serve.mjs` first |
-| `node tests/upload.mjs` | Offline check of the two Pages manifests and missing asset upload |
+| `node tests/upload.mjs` | Offline check of the two Pages manifests, missing asset upload and ordered runtime file assembly |
 | `cargo test` | Slot format, takeovers with lost requests, SQLite limits on apps, policies, signatures, and each engine on its sample case |
 | `cargo test` in `apps/books` and `apps/desk` | Posting examples, manifest validation, workflow reachability and sandbox limits |
 | `./build.sh native && node tests/cluster.mjs` | Two node processes: approvals, agents and thin apps, budgets, rates and places, private channels, artifacts, all nine cases worked and signed off, a killed owner, a frozen owner, lost replies, and the old service desk through all of those. Needs Node 24, Git for the bundle checks, and root on x86-64 Linux with FUSE for the old service desk's disk |

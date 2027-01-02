@@ -1,5 +1,9 @@
 // Offline release rehearsal. No Pages account or built site needed.
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { splitAssets } from "../tools/split-assets.mjs";
 import { hashOf, manifest, plan, upload } from "../tools/upload.mjs";
 
 function site(version) {
@@ -34,3 +38,18 @@ await upload(b, async (what, body) => {
 });
 assert.deepEqual(posts, ["check-missing", "upload", "upsert-hashes"]);
 console.log("ok    Pages manifests and missing asset upload");
+
+const dir = mkdtempSync(join(tmpdir(),"pages-parts-"));
+try {
+  const bytes = Buffer.from("an ordered binary stream");
+  writeFileSync(join(dir,"runtime.wasm"), bytes);
+  writeFileSync(join(dir,"small.bin"), "abc");
+  splitAssets(dir, 3);
+  const parts = JSON.parse(readFileSync(join(dir,"asset-parts.json")));
+  assert.deepEqual(Object.keys(parts),["./runtime.wasm"]);
+  const chunks = parts["./runtime.wasm"].map(name=>readFileSync(join(dir,name)));
+  assert.ok(chunks.every(b=>b.length<=3));
+  assert.deepEqual(Buffer.concat(chunks),bytes);
+  assert.equal(readFileSync(join(dir,"small.bin"),"utf8"),"abc");
+} finally { rmSync(dir,{recursive:true}); }
+console.log("ok    Ordered runtime asset parts");

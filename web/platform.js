@@ -8,6 +8,7 @@ import { ACCOUNTS, AGENTS, GROUPS, PEOPLE, desk } from "./seed.js";
 import { amount, dollars, isAgent, nameOf, syncDirectory, whois } from "./ui.js";
 import { RULES, learn } from "./rules.js";
 import { decompress } from "./vendor/fzstd.mjs";
+import assetParts from "./asset-parts.json" with { type: "json" };
 
 export const BOOKS = "books/us", ORG = "org", DESK = "desk/us", TICKETS = "legacy/tickets";
 export const CELLS = [ORG, BOOKS, DESK, TICKETS];
@@ -43,8 +44,7 @@ export function changed() {
 
 // ---------- starting up
 
-async function load(path, size, packed, gauge = P.boot) {
-  gauge.total += size;
+async function streamAsset(path, gauge) {
   const r = await fetch(new URL(path, import.meta.url));
   if (!r.ok) throw new Error(`${path} didn't load (${r.status})`);
   const count = new TransformStream({
@@ -55,7 +55,18 @@ async function load(path, size, packed, gauge = P.boot) {
       out.enqueue(chunk);
     },
   });
-  let body = r.body.pipeThrough(count);
+  return r.body.pipeThrough(count);
+}
+
+async function load(path, size, packed, gauge = P.boot) {
+  gauge.total += size;
+  // Parts are fetched in parallel but must be decoded in build order.
+  const parts = assetParts[path];
+  let body;
+  if (parts) {
+    const chunks = await Promise.all(parts.map(async name=>new Response(await streamAsset(name,gauge)).blob()));
+    body = new Blob(chunks).stream();
+  } else body = await streamAsset(path,gauge);
   if (packed) body = body.pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(body).arrayBuffer());
 }

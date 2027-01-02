@@ -55,6 +55,7 @@ cp -r dist/npm/node_modules/unkernel/dist/web.mjs dist/npm/node_modules/unkernel
   dist/npm/node_modules/unkernel/THIRD-PARTY.md dist/web/vendor/unkernel/
 for f in LICENSE LICENSE-MIT; do cp "dist/npm/node_modules/unkernel/$f" "dist/web/vendor/unkernel/$f.txt"; done
 cp dist/npm/node_modules/fzstd/esm/index.mjs dist/web/vendor/fzstd.mjs
+node tools/split-assets.mjs
 
 # Everything but the page itself goes in a folder named for its contents. Caches may keep those files
 # for hours, and a new page must never run with an old script.
