@@ -120,7 +120,7 @@ impl Default for Org {
     fn default() -> Self {
         let code = concat!(include_str!("org.sql"), include_str!("lib.rs"), include_str!("admin.rs"));
         Org {
-            tables: ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit"]
+            tables: ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit", "chrome_policy"]
                 .map(String::from).into(),
             projector: content_digest(code.as_bytes()),
         }
@@ -129,6 +129,27 @@ impl Default for Org {
 
 fn text<'a>(body: &'a Value, key: &str) -> Result<&'a str, Rejection> {
     body[key].as_str().ok_or_else(|| Rejection::new("invalid", format!("{key} is missing")))
+}
+
+// Only exact DNS names can become Chrome URL filters. No patterns, ports or paths.
+fn chrome_sites(input: &str) -> Result<Vec<String>, Rejection> {
+    let mut sites = Vec::new();
+    for line in input.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        let host = line.to_ascii_lowercase();
+        let label = |s: &str| {
+            (1..=63).contains(&s.len()) && !s.starts_with('-') && !s.ends_with('-')
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        };
+        if host.len() > 253 || !host.split('.').all(label)
+            || !host.rsplit_once('.').is_some_and(|(_, tld)| tld.bytes().all(|c| c.is_ascii_alphabetic()))
+        {
+            return Err(Rejection::new("invalid", "use one exact domain per line, like www.example.org"));
+        }
+        if !sites.contains(&host) {
+            sites.push(host);
+        }
+    }
+    Ok(sites)
 }
 
 impl Logic for Org {
@@ -159,12 +180,15 @@ impl Logic for Org {
 
     fn decide(&mut self, db: &Db, cmd: &Command) -> Result<Vec<NewEvent>, Rejection> {
         use admin::{event, sql};
-        if matches!(cmd.name.as_str(), "org.found" | "org.start_session" | "org.seed_groups") && cmd.actor != SETUP {
+        if matches!(cmd.name.as_str(), "org.found" | "org.upgrade_policy" | "org.start_session" | "org.seed_groups") && cmd.actor != SETUP {
             return Err(admin::denied("only the node can enroll its initial directory"));
         }
         match cmd.name.as_str() {
-            "org.found" => {
+            "org.found" | "org.upgrade_policy" => {
                 let mut events = vec![event("org.policy_published", "policy_live", cmd.body["policy"].clone())];
+                events.push(event("org.chrome_set", "chrome_policy", json!({
+                    "version": 1, "sites": ["www.w3.org", "www.rfc-editor.org", "example.org", "www.debian.org", "www.kernel.org"]
+                })));
                 for p in cmd.body["people"].as_array().into_iter().flatten() {
                     events.push(event("org.person_added", text(p, "id")?, p.clone()));
                 }
@@ -174,6 +198,14 @@ impl Logic for Org {
                 Ok(events)
             }
             "org.seed_groups" => admin::seed_groups(db, &cmd.body),
+            "org.set_chrome" => {
+                let version: i64 = db.query_row("SELECT max(version) FROM chrome_policy", [], |r| r.get(0)).map_err(sql)?;
+                if cmd.body["version"] != version {
+                    return Err(Rejection::new("rejected", "Chrome policy has changed. Review the latest version"));
+                }
+                let sites = chrome_sites(text(&cmd.body, "sites")?)?;
+                Ok(vec![event("org.chrome_set", "chrome_policy", json!({ "version": version + 1, "sites": sites }))])
+            }
             "org.start_session" => {
                 let person = text(&cmd.body, "person")?;
                 let active: bool = db
@@ -242,6 +274,10 @@ impl Logic for Org {
     fn answer(&mut self, db: &Db, name: &str, _: &str) -> Result<String, Rejection> {
         use admin::sql;
         match name {
+            "org.chrome" => {
+                db.query_row("SELECT json_object('version', version, 'sites', json(sites)) FROM chrome_policy ORDER BY version DESC LIMIT 1",
+                    [], |r| r.get(0)).map_err(sql)
+            }
             "org.people" => {
                 let groups = admin::read_groups(db).map_err(sql)?;
                 let units = admin::read_units(db).map_err(sql)?;
@@ -308,6 +344,9 @@ impl Logic for Org {
         let done = match e.kind.as_str() {
             "org.policy_published" => {
                 db.execute("INSERT INTO policy_version VALUES (?, ?, ?)", params![p["version"].as_i64(), s("schema"), s("live")])
+            }
+            "org.chrome_set" => {
+                db.execute("INSERT INTO chrome_policy VALUES (?, ?)", params![p["version"].as_i64(), p["sites"].to_string()])
             }
             "org.person_added" => {
                 db.execute("INSERT INTO principal VALUES (?, 'person', ?, NULL, 'active', ?)", params![s("id"), s("name"), e.payload])

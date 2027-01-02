@@ -22,6 +22,10 @@ function assignmentDetails(body) {
 
 /** The facts behind the decision, in words. */
 function facts(r, ask) {
+  if (r.action === "manage_chrome") {
+    const sites = ask.body.sites.trim().split(/\s+/).filter(Boolean);
+    return (sites.length ? `Everyone's external browsing will be limited to ${sites.join(", ")}.` : "All external sites will be blocked.") + " Chrome will restart and clear its temporary profile.";
+  }
   const a = r.resource.attrs, me = whois(P.person);
   if (r.action === "delegate") {
     const b = ask.body;

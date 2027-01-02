@@ -9,11 +9,17 @@ import { openResources } from "./resources.js";
 import { openWindow, windows } from "./os.js";
 import { AGENTS } from "./seed.js";
 import { ACTIONS, KINDS } from "./rules.js";
+import { chromePolicy, chromeKey } from "./chrome.js";
 
 const TEAM = { eng: "Engineering", exec: "Chief executive", finance: "Finance", people: "People team", sales: "Sales", it: "IT", marketing: "Marketing", pending: "Awaiting access" };
 const WHO = { any: "Everyone", Person: "People", Agent: "Agents", Service: "Setup", ...TEAM };
 const whoOf = (r) => [r.principal ?? "any", ...r.teams];
 const state = { tab: "map", kind: null, focus: { type: "action", id: "approve_record" }, rule: "record.approve" };
+
+export function openChromePolicy() {
+  state.tab = "chrome";
+  return openRules();
+}
 
 /** Opens the map, on one rule if it's named. */
 export function openRules(rule) {
@@ -29,8 +35,9 @@ function make(w) {
   return { body: el("div", { className: "body rules" }, tabs, box), update() {
     receiptOf(w);
     const again = () => w.update();
-    draw(tabs, [state.tab], () => [["map", "Map"], ["scopes", "Groups & OUs"], ["limits", "Limits"]].map(([id, name]) => el("button", { type: "button", className: "tab", data: { key: id }, aria: { role: "tab", selected: String(id === state.tab) }, onclick: () => { state.tab = id; again(); } }, name)));
+    draw(tabs, [state.tab], () => [["map", "Map"], ["scopes", "Groups & OUs"], ["limits", "Limits"], ["chrome", "Chrome"]].map(([id, name]) => el("button", { type: "button", className: "tab", data: { key: id }, aria: { role: "tab", selected: String(id === state.tab) }, onclick: () => { state.tab = id; again(); } }, name)));
     if (state.tab === "scopes") return draw(box, ["scopes", state.scope, P.viewer, P.groups, P.units, P.principals, P.directorySessions], () => scopes(again));
+    if (state.tab === "chrome") return draw(box, ["chrome", chromeKey()], () => chromePolicy(w));
     if (state.tab === "limits") return draw(box, ["limits", P.rules.length, P.principals, P.accepted, P.person, P.away.size, P.hits], () => limits(again));
     draw(box, [state, P.rules.length, P.hits, P.ready], () => (P.rules.length ? map(again) : el("p", { className: "empty" }, health())));
     box._wires?.();

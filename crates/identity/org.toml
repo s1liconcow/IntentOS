@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "org"
-tables    = ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit"]
+tables    = ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit", "chrome_policy"]
 linger_ms = 20
 
 [objects.person]
@@ -32,6 +32,15 @@ agent = { type = "string", min = 1, max = 80 }
 action = "view_people"
 [queries."org.policies"]
 action = "view_policy"
+
+[queries."org.chrome"]
+action = "view_policy"
+
+[commands."org.set_chrome"]
+action = "manage_chrome"
+[commands."org.set_chrome".body]
+version = { type = "integer", min = 1, max = 2147483647 }
+sites = { type = "string", min = 0, max = 4096 }
 
 [limits]
 memory_mb = 0

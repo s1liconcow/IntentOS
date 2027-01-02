@@ -16,6 +16,7 @@ export const ACTIONS = {
   release_record: "Release public fields", view_board: "Export public board", view_code: "See code", commit_code: "Commit to a branch",
   run_code: "Run a build", review_code: "Review a change", merge_code: "Merge to main",
   match_invoice: "Match invoice", withdraw_po: "Withdraw order", receive_po: "Confirm delivery",
+  manage_chrome: "Manage Chrome policy",
   view_po: "See an order", view_ledger: "See the ledger", view_people: "See the directory", view_policy: "Read the rules", request_po: "Request an order", approve_po: "Approve an order",
   end_person: "End someone's access", end_agent: "Stop an agent", open_entity: "Set up the ledger", import: "Set up the desk",
   view_app: "See an app", draft_app: "Draft an app", publish_app: "Publish an app",

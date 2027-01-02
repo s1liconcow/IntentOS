@@ -25,7 +25,7 @@ export const P = {
   prompts: [], jobs: [], forge: [], board: [],
   apps: [], records: [], cases: [], messages: [], orders: [], ledger: null, principals: [], groups: [], units: [], directorySessions: null, directoryAudit: null, projects: [], channels: [], routes: [], artifacts: [], rules: [], tickets: [], disk: null,
   moving: { total: 0, got: 0, failed: null }, volume: { objects: 0, bytes: 0 },
-  away: new Set(), hits: {},
+  away: new Set(), hits: {}, chrome: null,
   slots: new Map(), commands: new Set(), objectsCount: 0, bytes: 0, problems: [],
   pending: new Map(), receipts: new Map(), refused: 0, accepted: 0, seen: Object.fromEntries(CELLS.map((c) => [c, 0])),
 };
@@ -155,6 +155,7 @@ async function open(name) {
 }
 
 let keys, kernel, files;
+export const browserKernel = () => kernel;
 export async function start() {
   if (typeof WebAssembly.Suspending !== "function") {
     throw new Error("This browser can't pause WebAssembly (JSPI), which the kernel needs. Chrome or Edge 137, Firefox 153 and Safari 27 or later can.");
@@ -265,7 +266,7 @@ export function health() {
 // ---------- reading
 
 const READS = {
-  [ORG]: { principals: "org.people", rules: "org.policies", groups: "org.groups", units: "org.units", directorySessions: "org.sessions", directoryAudit: "org.audit" },
+  [ORG]: { principals: "org.people", rules: "org.policies", chrome: "org.chrome", groups: "org.groups", units: "org.units", directorySessions: "org.sessions", directoryAudit: "org.audit" },
   [BOOKS]: { bank: "books.bank", transfers: "books.transfers", orders: "books.orders", ledger: "books.ledger" },
   [DESK]: { exchanges: "desk.exchanges", prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", cases: "desk.cases", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", routes: "desk.routes", artifacts: "desk.artifacts" },
   [TICKETS]: { tickets: "tickets.items", disk: "tickets.disk" },
@@ -273,11 +274,11 @@ const READS = {
 /** The lists an event can change, so that a message doesn't cause six queries. */
 const TOUCHES = [[/^desk\.exchange_updated$/, ["exchanges", "messages"]], [/^desk\.exchange_/, ["exchanges"]], [/^books\.(bank_|transfer_)/, ["transfers","bank","ledger"]], [/^desk\.prompt_/, ["prompts"]], [/^desk\.job_/, ["jobs"]], [/^desk\.git_/, ["forge"]], [/^desk\.record_(released|moved|approved|edited)/, ["records", "cases", "board", "projects", "prompts"]], [/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
   [/^desk\.channel/, ["channels", "routes"]], [/^desk\.work/, ["cases", "records"]], [/^desk\.record_(created|moved)/, ["records", "cases"]], [/^desk\.record/, ["records", "cases", "projects"]],
-  [/^org\.policy/, ["rules", "directoryAudit"]], [/^org\.unit_/, ["units", "principals", "directoryAudit"]],
+  [/^org\.chrome_set$/, ["chrome"]], [/^org\.policy/, ["rules", "directoryAudit"]], [/^org\.unit_/, ["units", "principals", "directoryAudit"]],
   [/^org\.person_ended$/, ["groups", "principals", "directorySessions", "directoryAudit"]],
   [/^org\.group_/, ["groups", "principals", "directoryAudit"]], [/^org\.session_/, ["directorySessions", "directoryAudit"]], [/^org\./, ["principals", "directorySessions", "directoryAudit"]], [/^books\./, ["orders", "ledger"]], [/^legacy\./, ["tickets", "disk"]]];
 const stale = Object.fromEntries(CELLS.map((c) => [c, new Set()]));
-const single = new Set(["ledger", "disk", "bank", "directorySessions", "directoryAudit"]);
+const single = new Set(["chrome", "ledger", "disk", "bank", "directorySessions", "directoryAudit"]);
 const READ = {
   principals: syncDirectory,
   apps: (a) => a.map(readApp), records: (a) => a.map((x) => ({ ...x, fields: JSON.parse(x.fields) })), channels: (a) => a.map((c) => ({ ...c, members: JSON.parse(c.members) })),
@@ -305,7 +306,7 @@ export function refresh(cell, some = false) {
       P[key] = READ[key]?.(r.answer) ?? r.answer;
     } else if (r.code === "denied" || r.code === "unauthenticated") P[key] = single.has(key) ? null : [];
     else {
-      if (r.code === "stale" && ["channels","messages","artifacts","exchanges","routes","directorySessions","directoryAudit"].includes(key))
+      if (r.code === "stale" && ["channels","messages","artifacts","exchanges","routes","chrome","directorySessions","directoryAudit"].includes(key))
         P[key] = single.has(key) ? null : [];
       stale[cell].add(key);
       missed = true;
@@ -493,6 +494,7 @@ const SAID = {
   "books.transfer_updated": (p, e) => `${by(e)} · ${p.status} · ${p.detail}`,
   "books.bank_posted": (p) => `Bank posted ${p.reference}`,
   "books.bank_reversed": (p) => `Bank reversed ${p.reference}`,
+  "org.chrome_set": (p, e) => `${by(e)} set Chrome policy version ${p.version}`,
   "org.policy_published": () => "Rules published", "org.person_added": (p) => `${p.name} joined`, "org.agent_added": (p) => `${p.name} given an identity`,
   "org.access_granted": (p,e) => `${by(e)} granted Engineering access to ${nameOf(p.person)}`,
   "org.person_promoted": (p,e) => `${by(e)} promoted ${nameOf(p.person)} to Engineering lead`,

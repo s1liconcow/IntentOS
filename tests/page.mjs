@@ -562,6 +562,38 @@ const runs = {
     await page.context().close();
   },
 
+  async chrome() {
+    const { page, shot } = await open("chrome");
+    await pause(page);
+    await app(page, "rules");
+    const rules = win(page, "Policy"), tab = rules.getByRole("tab", { name: "Chrome" });
+    await tab.click();
+    await rules.getByText("Allowed sites").waitFor();
+    assert.equal(await rules.locator("textarea").count(), 0);
+    await as(page, "Sam Idowu");
+    await rules.getByLabel("Allowed sites").fill("example.org");
+    await rules.getByRole("button", { name: "Review changes" }).click();
+    await decide(page, "You can do this");
+    await rules.getByText(/Managed by .*Version 2/).waitFor();
+    await shot("policy");
+    await rules.getByRole("button", { name: "Close Policy" }).click();
+    await app(page, "chrome");
+    const chrome = win(page, "Chrome");
+    // Only Chromium's HTTP request inside the guest signals ready.
+    await chrome.locator('.chrome-screen[data-ready="true"] canvas').waitFor({ timeout: 180_000 });
+    await page.waitForTimeout(2500);
+    await shot("desktop");
+    await as(page, "Ada Okafor");
+    await page.waitForFunction(() => !document.querySelector(".chrome-screen canvas"));
+    await chrome.getByRole("button", { name: "Close Chrome" }).click();
+    await page.reload();
+    await up(page);
+    await page.waitForFunction(() => desk.P.chrome?.version === 2);
+    assert.deepEqual(await page.evaluate(() => desk.P.chrome.sites), ["example.org"]);
+    await intact(page);
+    await page.context().close();
+  },
+
   async story() {
     const { page, ms, shot } = await open("story");
     await page.waitForFunction(() => desk.story.done, null, { timeout: 70_000 });

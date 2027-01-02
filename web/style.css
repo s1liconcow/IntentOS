@@ -550,3 +550,10 @@ mark { color: inherit; border-radius: 3px; background: #ffd9d2; box-shadow: inse
 #chat .mail-meta, #chat ol > li > div { min-width:0; }
 #chat-topic { overflow-wrap:anywhere; }
 #check .read p { white-space:pre-line; overflow-wrap:anywhere; }
+/* The browser display is a real X session inside unkernel. */
+.body.chrome { padding: 0; position: relative; overflow: hidden; background: var(--solid); }
+.chrome-screen { position: absolute; inset: 0; }
+.chrome-progress { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; text-align: center; overflow: auto; padding: 16px; overflow-wrap: anywhere; background: var(--solid); }
+.chrome-progress svg { color: var(--app); }
+.chrome-config summary { cursor: pointer; }
+.chrome-config pre { margin-top: 10px; }

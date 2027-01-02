@@ -152,7 +152,7 @@ fn main() -> Result<()> {
 
 fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
     let policy = json!({
-        "version": 1,
+        "version": 2,
         "schema": include_str!("../../../policy/schema.cedarschema"),
         "live": include_str!("../../../policy/live.cedar"),
     });
@@ -167,7 +167,7 @@ fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
         let id = s["session"].as_str().context("session")?.replace('_', "");
         chores.push(setup(format!("cmd_{id}"), "org.start_session", s.clone()));
     }
-    let (a, b) = (node.clone(), node.clone());
+    let (a, b, owner) = (node.clone(), node.clone(), node.clone());
     let left = Mutex::new((chores, 0));
     let hooks = Hooks {
         changed: Box::new(move |cell: &Cell<Org>| {
@@ -182,7 +182,15 @@ fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
                 return vec![];
             }
             left.1 = cell.epoch;
-            left.0.clone()
+            let mut commands = left.0.clone();
+            // Existing desks replay their original policy. Upgrade it once without re-enrolling anyone.
+            if cell.has_run("cmd_foundorg") {
+                commands.remove(0);
+                if owner.directory().is_some_and(|d| d.engine.version == 1) {
+                    commands.insert(0, setup("cmd_upgradepolicy2".into(), "org.upgrade_policy", json!({ "policy": policy })));
+                }
+            }
+            commands
         }),
         probe: true,
         wrapped: None,

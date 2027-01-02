@@ -49,6 +49,7 @@ action view_directory_security in [read] appliesTo { principal: [Person], resour
 action manage_directory in [write] appliesTo { principal: [Person], resource: [Cell], context: Session };
 action manage_user in [write] appliesTo { principal: [Person], resource: [Person], context: Session };
 action view_policy in [read] appliesTo { principal: [Person, Agent], resource: [Cell], context: Session };
+action manage_chrome in [write] appliesTo { principal: [Person], resource: [Cell], context: Session };
 action request_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
 action approve_po in [write] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
 action end_person in [write] appliesTo { principal: [Person], resource: [Person], context: Session };

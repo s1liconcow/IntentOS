@@ -64,6 +64,30 @@ In **People → Hiring**, have an independent approver open a role, then list it
 
 Host the exported file separately. Candidates download their application and send the file to the specified inbox. In **People → Candidates**, import the file and review it before signing. The listing must still be current and duplicate emails for the same role are refused. Editing, advancing or withdrawing a listing removes it from future exports. Replace or remove any hosted copies yourself.
 
+## Managed Chromium
+
+Open **Chrome** in the dock. A separate Debian 13 ARM64 guest boots on demand and runs Chromium and a private TigerVNC display. The desk connects noVNC to guest loopback over unkernel’s virtual socket. The guest has a temporary profile. Closing the window, switching identities or applying a policy discards it. Minimizing keeps it running.
+
+**Policy → Chrome** shows the managed settings. Act as Sam Idowu (IT) in the office to edit the list of exact HTTPS hosts. The nodes check and log the signed change. Before Chromium starts, the guest writes the settings to `/etc/chromium/policies/managed/intentos.json` as root. Chromium runs as an ordinary user. Enter `chrome://policy` in its address bar to check the active settings.
+
+### Internet access
+
+The hosted desk uses a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) gateway at `wss://intentos.challoner.dev/wisp/`. The Pages worker accepts the exact desk origin and only connects to `www.debian.org` and `www.kernel.org` on TCP port 443. It checks the TLS server name before opening a socket. Cloudflare Workers cannot open TCP sockets to Cloudflare IPs, so the other demo bookmarks are available locally. The worker permits six streams per connection, each limited to 90 seconds and 16 MiB of incoming data.
+
+`node serve.mjs` starts the desk and a loopback-only Wisp gateway together. Open <http://localhost:8787>, launch Chrome and select **example.org** from Work bookmarks. The gateway accepts WebSockets at `/wisp/` only from the local desk origin. By default it permits TCP port 443 to the two hosted destinations plus `www.w3.org`, `www.rfc-editor.org` and `example.org`.
+
+The gateway list sets the upper limit. Chromium and the guest’s TLS filter allow only exact hosts on both the gateway list and the organization’s list. Add redirects, subdomains and asset hosts separately. Neither data node gains external access. For example, to restrict the gateway to two hosts, restart the server and reload the desk.
+
+```sh
+INTENTOS_WISP_SITES=example.org,www.w3.org node serve.mjs
+```
+
+Set `INTENTOS_WISP_SITES=""` to turn off the local gateway. Direct connections use a checked public IPv4 address. If `HTTPS_PROXY` is set, the gateway uses CONNECT through that proxy and relies on its DNS and destination controls. For TLS inspection, set `INTENTOS_WISP_CA` to a public CA certificate file. The local server also recognizes `CODEX_PROXY_CERT` when using the environment proxy. It sends only the public certificate to Chromium’s managed CA policy. Proxy credentials stay on the server.
+
+The static zip includes the offline start page. To use a separately operated gateway with static hosting, set `INTENTOS_WISP_URL=wss://your-gateway.example/` when running `./build.sh`. This takes precedence over the local gateway. The URL is public in the build. Restrict origins and destinations at that gateway.
+
+The first web build needs Node 24.20 or later and network access to npm, unkernel’s Debian release on GitHub and Debian’s signed repositories. It installs the browser inside unkernel and caches its disk under `dist/browser`. Allow several minutes and several GB of free RAM and disk. To pick up Debian security updates run `node --use-env-proxy --use-system-ca tools/build-browser.mjs` and rebuild. The served disk is split into chunks loaded on demand. The browser guest is configured for 1.5 GiB of memory. The desk’s identity picker and local storage mean that someone controlling the outer browser can change the demo. The policy applies only inside the guest.
+
 ## What's real and what's staged
 
 Real: the kernels, the Rust nodes, SQLite, Cedar, Wasmtime, a signing key for every person and agent, the thin apps, and the hash-chained log. The nodes also enforce who is in a channel, project budgets in dollars, changes per second, approval by rule and every refusal. The policy checks are their own dry runs, and each item's history comes from the log.
@@ -119,6 +143,9 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 | `web/thin.js` | Draws any thin app from its manifest |
 | `web/platform.js` | The page's one way to the nodes |
 | `web/legacy.js` | The old service desk's window |
+| `web/chrome.js`, `web/chrome-worker.js`, `web/chromium.js` | Browser window, guest network and display, Chromium policy and launch |
+| `serve.mjs`, `tools/wisp.mjs` | Local desk server and restricted Wisp gateway |
+| `tools/pages-worker.js`, `tools/pages-routes.json` | Hosted Wisp gateway and Cloudflare Pages routing |
 | `web/chat.js`, `web/assist.js` | The chat drawer, and what the agents in it answer |
 | `web/checks.js`, `web/graph.js` | The policy check, and the Policy window |
 | `web/resources.js` | Each project's one dollar budget, and what approvals, tokens, memory, compute and storage took from it |
@@ -140,6 +167,9 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 | `cargo test` | Slot format, takeovers with lost requests, SQLite limits on apps, policies, signatures, and each engine on its sample case |
 | `cargo test` in `apps/books` and `apps/desk` | Posting examples, manifest validation, workflow reachability and sandbox limits |
 | `./build.sh native && node tests/cluster.mjs` | Two node processes: approvals, agents and thin apps, budgets, rates and places, private channels, artifacts, all nine cases worked and signed off, a killed owner, a frozen owner, lost replies, and the old service desk through all of those. Needs Node 24, Git for the bundle checks, and root on x86-64 Linux with FUSE for the old service desk's disk |
+| `./build.sh && node tests/chromium.mjs` | Runs Chromium in unkernel and checks actual navigation decisions for an internal page, a blocked host and an allowed host. Needs Playwright |
+| `node --test tests/wisp.mjs tests/pages-wisp.mjs` | Tests origin, destination, TLS name, port and protocol restrictions and a local test proxy |
+| `node tests/chromium.mjs --online` | Uses the default build and local gateway to verify HTTPS to example.org and Chromium policy blocks. Needs Playwright and internet access |
 | `node serve.mjs &` then `node tests/page.mjs` | The desktop's own controls, in Chrome. Needs Playwright. Add a folder for screenshots and a scenario name to run one |
 
 ## Not here

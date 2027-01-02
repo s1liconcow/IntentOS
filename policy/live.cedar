@@ -49,6 +49,14 @@ when { context.policy_age > 5 };
 @id("policy.view") @kind("permission") @about("Everyone can read the rules")
 permit (principal, action == Action::"view_policy", resource is Cell);
 
+@id("chrome.manage") @kind("permission") @about("IT manages the sites everyone can visit in Chrome")
+permit (principal is Person, action == Action::"manage_chrome", resource is Cell)
+when { principal in Team::"it" };
+
+@id("chrome.office") @kind("place") @about("Chrome policy can only be changed in the office")
+forbid (principal, action == Action::"manage_chrome", resource is Cell)
+unless { context.place == "office" };
+
 @id("person.end") @kind("permission") @about("IT ends someone's access, but not their own")
 permit (principal is Person, action == Action::"end_person", resource is Person)
 when { principal in Team::"it" && resource != principal };

@@ -57,6 +57,7 @@ export function retitle(w, title) {
   w.node.setAttribute("aria-label", title);
 }
 export function closeWindow(id) {
+  windows.get(id)?.dispose?.();
   windows.get(id)?.node.remove();
   windows.delete(id);
   layout();

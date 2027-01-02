@@ -9,6 +9,7 @@ import { openWorld } from "./world.js";
 import { wake } from "./jobs.js";
 import { openResources } from "./resources.js";
 import { openRules } from "./graph.js";
+import { openChrome } from "./chrome.js";
 import { openArtifact } from "./artifacts.js";
 import { openTickets } from "./legacy.js";
 import { openApp } from "./thin.js";
@@ -89,6 +90,7 @@ function dock() {
     ...live.sort((a, b) => (a.id === APP) - (b.id === APP) || (b.id === spaceNow().lead) - (a.id === spaceNow().lead) || b.live.kinds.some((k) => k.engine) - a.live.kinds.some((k) => k.engine)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id), a.id === "app_hr" ? P.prompts.filter((q) => !q.answer && q.reviewer === P.person).length : 0]),
     room.at === "platform" && ["tickets", "Service desk", "ticket", "#a8a294", openTickets],
     null,
+    ["chrome", "Chrome", "chrome", "#8cb7ff", openChrome],
     ["shop", "App store", "store", "#c98ad0", openShop, P.apps.filter((a) => a.live_version !== a.draft_version).length], ["artifacts", "Artifacts", "doc", "#86b36b", () => openArtifact(), P.artifacts.reduce((n, a) => n + a.blocks.filter((b) => b.suggestion != null).length, 0)],
     ["world", "Outside world", "world", "#51aa9c", () => openWorld(), P.exchanges.filter((r) => r.status === "Received" || (r.status === "Review" && r.owner !== P.person)).length],
     ["forge", "Forge", "git", "#86c2a6", () => openForge(), P.forge.filter((c) => c.output && !c.blocked && !c.merged_by && P.forge.find((r) => r.app === c.app && r.branch === c.branch) === c).length],

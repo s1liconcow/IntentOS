@@ -54,6 +54,7 @@ async function cluster(name) {
   await new Promise((r) => s3.listen(0, "127.0.0.1", r));
   const who = Object.fromEntries(await Promise.all([...PEOPLE, ...AGENTS].map(async (p) => [p.id.split("_")[1], await newSession(p.id)])));
   who.graceAway = await newSession("person_grace", "abroad");
+  who.samAway = await newSession("person_sam", "abroad");
   const sessions = Object.values(who).map(({ person, session, public_key, place }) => ({ person, session, public_key, place }));
   writeFileSync(`${dir}/enroll.json`, JSON.stringify({ people: PEOPLE, agents: AGENTS, groups: GROUPS, sessions, accounts: ACCOUNTS, desk: desk() }));
   const nodes = {};
@@ -233,6 +234,28 @@ const scenarios = {
     assert.ok(second.ok, JSON.stringify(second));
     const list = (await until("the list", async () => (await c.page("ada", "/rptview?rn=1")).answer)).v.text;
     assert.equal(list.match(/Lost reply/g).length, 1);
+  },
+
+  async chrome(c) {
+    const read = async (atLeast) => (await c.client.query(c.who.ada, "org", "org.chrome", { atLeast })).answer;
+    const set = (who, sites, version = 1) => c.client.command(c.who[who], "org", "org.set_chrome", { version, sites });
+    const original = await read(0);
+    assert.equal(original.version, 1);
+    assert.ok(original.sites.includes("example.org"));
+    assert.equal((await set("victoria", "example.com")).code, "denied");
+    assert.deepEqual((await set("samAway", "")).detail.because, ["chrome.office"]);
+    for (const bad of ["*", "*.example.org", "example.org:80", "a..org", "a@b.org", "127.0.0.1", "example.org/path", "a.org; script-src *"]) {
+      assert.equal((await set("sam", bad)).code, "invalid", bad);
+    }
+    assert.deepEqual(await read(0), original);
+    const updated = await set("sam", " Docs.Example.org\n\ndocs.example.org ");
+    assert.ok(updated.ok, JSON.stringify(updated));
+    assert.deepEqual(await read(updated.slot), { version: 2, sites: ["docs.example.org"] });
+    assert.equal((await set("sam", "stale.example.org")).code, "rejected");
+    const closed = await set("sam", "", 2);
+    assert.ok(closed.ok);
+    assert.deepEqual(await read(closed.slot), { version: 3, sites: [] });
+    await c.agree();
   },
 
   async approvals(c) {

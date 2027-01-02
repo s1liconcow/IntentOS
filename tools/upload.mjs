@@ -40,10 +40,21 @@ export async function upload(files, post) {
   const hashes = files.map((f) => f.hash);
   const missing = new Set(await post("check-missing", { hashes }));
   const todo = files.filter((f) => missing.has(f.hash)).sort((a, b) => b.bytes.length - a.bytes.length);
-  const small = todo.filter((f) => f.bytes.length <= 2e6);
-  const batches = todo.filter((f) => f.bytes.length > 2e6).map((f) => [f]);
-  if (small.length) batches.push(small);
-  for (const batch of batches) await post("upload", batch.map(item));
+  // Hundreds of compressed browser chunks would otherwise form one oversized request.
+  const batches = [];
+  let size = 0;
+  for (const file of todo) {
+    if (!batches.length || size + file.bytes.length > 3_000_000) {
+      batches.push([]);
+      size = 0;
+    }
+    batches.at(-1).push(file);
+    size += file.bytes.length;
+  }
+  async function send() {
+    while (batches.length) await post("upload", batches.shift().map(item));
+  }
+  await Promise.all(Array.from({ length: 3 }, send));
   await post("upsert-hashes", { hashes });
 }
 

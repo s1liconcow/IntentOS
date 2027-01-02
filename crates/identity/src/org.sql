@@ -75,3 +75,8 @@ CREATE TABLE directory_audit (
   person_id TEXT,
   recorded_at INTEGER NOT NULL
 ) STRICT;
+
+CREATE TABLE chrome_policy (
+  version INTEGER PRIMARY KEY,
+  sites   TEXT NOT NULL CHECK (json_valid(sites))
+) STRICT;

@@ -1,11 +1,12 @@
 #!/bin/sh
 # Builds everything the page serves into dist/web, or what tests/cluster.mjs needs (./build.sh native).
 # Needs: Rust with the wasm32-unknown-unknown and aarch64-unknown-linux-musl targets, cargo-zigbuild
-# (pip install ziglang cargo-zigbuild), Node with npm, and curl, dpkg-deb and mkfs.ext4 for the old service desk.
+# (pip install ziglang cargo-zigbuild), Node 24.20+ with npm, and curl, dpkg-deb and mkfs.ext4 for the old service desk.
 set -eu
 cd "$(dirname "$0")"
 UNKERNEL=0.3.0-261211-8c60aa6
 FZSTD=0.1.1
+NOVNC=1.7.0
 
 for app in books desk; do (cd apps/$app && cargo build -q --release --target wasm32-unknown-unknown); done
 (cd tools/pack && cargo build -q --release)
@@ -26,6 +27,9 @@ if [ "${1:-}" = native ]; then
   exit
 fi
 
+if [ ! -d node_modules/ws ] || [ ! -d node_modules/ipaddr.js ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
+  npm ci --ignore-scripts
+fi
 cargo zigbuild -q --release --target aarch64-unknown-linux-musl -p noded
 rm -rf dist/web
 mkdir -p dist/web/vendor dist/npm
@@ -56,6 +60,29 @@ cp -r dist/npm/node_modules/unkernel/dist/web.mjs dist/npm/node_modules/unkernel
 for f in LICENSE LICENSE-MIT; do cp "dist/npm/node_modules/unkernel/$f" "dist/web/vendor/unkernel/$f.txt"; done
 cp dist/npm/node_modules/fzstd/esm/index.mjs dist/web/vendor/fzstd.mjs
 node tools/split-assets.mjs
+
+# Browser assets are only fetched by the page when the Chrome window opens.
+if [ ! -d dist/vnc/node_modules/@novnc/novnc ]; then
+  npm install --no-save --ignore-scripts --prefix dist/vnc "@novnc/novnc@$NOVNC"
+fi
+cp -r dist/vnc/node_modules/@novnc/novnc dist/web/vendor/novnc
+if [ ! -f dist/browser/chromium.gz ]; then
+  node --use-env-proxy --use-system-ca tools/build-browser.mjs
+fi
+if [ ! -f dist/browser/chunks-2m/index.json ] || [ dist/browser/chromium.gz -nt dist/browser/chunks-2m/index.json ] || [ tools/pack-browser.mjs -nt dist/browser/chunks-2m/index.json ]; then
+  node tools/pack-browser.mjs
+fi
+cp -r dist/browser/chunks-2m dist/web/vendor/browser
+node --input-type=module -e '
+  import { readFileSync, writeFileSync } from "node:fs";
+  const file = "dist/web/vendor/browser/index.json", index = JSON.parse(readFileSync(file));
+  if (process.env.INTENTOS_WISP_URL) {
+    const gateway = new URL(process.env.INTENTOS_WISP_URL);
+    if (gateway.protocol !== "wss:") throw Error("Use a secure Wisp gateway");
+    index.wisp = gateway.href;
+    writeFileSync(file, JSON.stringify(index));
+  }
+'
 
 # Everything but the page itself goes in a folder named for its contents. Caches may keep those files
 # for hours, and a new page must never run with an old script.
