@@ -57,7 +57,9 @@ function editUser(p, me, place) {
   const team = choose(roles), center = choose(Object.entries(TEAMS));
   team.value = p?.team ?? "eng";
   center.value = p?.cost_center ?? "platform";
-  const leaves = P.units.filter((u) => u.id !== "ou_pending" && !P.units.some((c) => c.parent === u.id));
+  // Reorganizing a branch can make a person's current OU a parent.
+  // Keep it available when editing an unrelated profile field.
+  const leaves = P.units.filter((u) => u.id === p?.ou || (u.id !== "ou_pending" && !P.units.some((c) => c.parent === u.id)));
   const unit = choose(leaves.map((u) => [u.id, unitLabel(u.id)]), { required: true });
   unit.value = p?.ou ?? "ou_" + team.value;
   const hint = muted("");
@@ -181,7 +183,7 @@ function agentCard(p, me, place) {
   const gone = statusOf(p.id) === "ended";
   const owner = whois(p.owner), live = hasSession(p.id, "datacenter");
   return el("article", { className: `badge ${gone ? "gone" : ""}` }, face(p.id), el("div", {}, el("h4", {}, p.name),
-    el("p", {}, p.title), muted(gone ? "Access ended" : "Acts for " + nameOf(p.owner) + (live ? "" : " · Needs a session"))),
+    el("p", {}, p.title), muted(gone ? "Access ended" : "Acts for " + nameOf(p.represents ?? p.owner) + (live ? "" : " · Needs a session"))),
     !gone && !live && directoryAdmin() && owner && owner.team !== "pending" && statusOf(owner.id) === "active" &&
       (owner.id === P.person || canManage(owner, me)) && action("Enroll agent", () => confirmed("Enroll " + p.name, "Enroll agent",
         "Create a new datacenter signing key. Unexpired assignments can resume with this agent’s current permissions.",
@@ -397,7 +399,7 @@ export function directory(place) {
       }
       const people = users.filter((p) => matches(state.query, [p.name, addressOf(p), p.title, ROLE[p.team], unitLabel(p.ou), ...memberships(p.id).map((g) => g.name)]));
       const agents = P.principals.filter((p) => isAgent(p.id))
-        .filter((p) => matches(state.query, [p.name, p.title, nameOf(p.owner)]));
+        .filter((p) => matches(state.query, [p.name, p.title, nameOf(p.represents ?? p.owner)]));
       return [
         el("h3", {}, "People"), people.length ? el("div", { className: "directory-users" }, ...people.map((p) => userCard(p, me, place, openSessions))) : empty("No matching people."),
         agents.length > 0 && el("h3", {}, "Agents"), agents.length > 0 && el("div", { className: "badges" }, ...agents.map((p) => agentCard(p, me, place))),

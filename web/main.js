@@ -1,14 +1,16 @@
+import { guestRoom, joinCall } from "./calls.js";
+import { openCalendar } from "./calendar.js";
 import { $, draw, el, face, icon, nameOf, whois } from "./ui.js";
 import { practice, P, actAs, browserAccounts, changed, hasDevice, hasSession, health, onChange, onIdentityChange, start, statusOf, travel } from "./platform.js";
 import { THEMES, paint } from "./office.js";
-import { closeWindow, focusWindow, here, minimize, openWindow, room, showView, tidy, whenEntering, whenWindowsChange, windows } from "./os.js";
+import { closeWindow, focusWindow, enter, here, minimize, openWindow, room, showView, tidy, whenEntering, whenWindowsChange, windows } from "./os.js";
 import { SPACES, openBuilding, spaceNow, spaceOf, visit, waitingAt } from "./spaces.js";
 import { openEngine, openOrders, openShop, openWelcome } from "./windows.js";
 import { openForge } from "./forge.js";
 import { openWorld } from "./world.js";
 import { wake } from "./jobs.js";
 import { openResources } from "./resources.js";
-import { openRules } from "./graph.js";
+import { openRules, openOrganization } from "./graph.js";
 import { openChrome } from "./chrome.js";
 import { openArtifact } from "./artifacts.js";
 import { openTickets } from "./legacy.js";
@@ -28,7 +30,7 @@ function dress(name) {
   view();
   top();
 }
-const view = () => paint($("view"), theme, spaceNow().floor);
+const view = () => paint($("view"), theme, spaceNow()?.elevation);
 let painting;
 addEventListener("resize", () => { clearTimeout(painting); painting = setTimeout(view, 120); });
 
@@ -63,23 +65,34 @@ const tick = () => { $("clock").textContent = new Date().toLocaleTimeString("en-
 setInterval(tick, 10_000);
 tick();
 
-// ---------- the lift
-
-function lift() {
+// Department shortcuts and desk tools share the same workspace bar.
+function workspaces() {
   const counts = SPACES.map((s) => waitingAt(s.id));
-  draw($("lift"), [room.at, counts], () => SPACES.map((s, i) => el("button", { type: "button", data: { key: s.id, floor: s.id }, title: `${s.name}, floor ${s.floor} (Alt+${i + 1})`, aria: { current: s.id === room.at ? "true" : null, label: `${s.name}, floor ${s.floor}${counts[i] ? `, ${counts[i]} waiting for you` : ""}` }, onclick: () => { stepAside(); closeWindow("welcome"); visit(s.id); } },
-    el("b", {}, String(s.floor)), el("span", {}, s.name), counts[i] > 0 && el("i", {}, String(counts[i])))));
+  const tabs = [...SPACES, {id:"calendar", name:"Calendar"}, {id:"rules", name:"Policy"}];
+  draw($("workspaces"), [room.at, counts], () => tabs.map((s, i) => el("button", {
+    type: "button", data: { key: s.id, space: s.id },
+    title: `${s.name} (Alt+${i + 1})${counts[i] ? ` · ${counts[i]} waiting for you` : ""}`,
+    aria: { current: s.id === room.at ? "true" : null, label: s.name },
+    onclick: () => switchSpace(s.id),
+  }, s.name, counts[i] > 0 && el("i", {}, String(counts[i])))));
+}
+function switchSpace(id) {
+  stepAside();
+  closeWindow("welcome");
+  if (id === "calendar") { enter(id); openCalendar(); }
+  else if (id === "rules") { enter(id); openOrganization(); }
+  else visit(id);
 }
 whenEntering(() => {
   view();
-  lift();
+  workspaces();
   dock();
   // The chat comes along if it was on another team's channel. Anything else stays open.
-  const to = spaceNow().channel;
+  const to = spaceNow()?.channel;
   if (SPACES.some((s) => s.channel === chat.channel) && !chat.thread && P.channels.some((c) => c.id === to)) Object.assign(chat, { channel: to, pane: "talk" });
   changed();
 });
-addEventListener("keydown", (e) => { const s = e.altKey && !e.ctrlKey && !e.metaKey && SPACES[Number(e.code.replace("Digit", "")) - 1]; if (s && !touring()) { e.preventDefault(); visit(s.id); } });
+addEventListener("keydown", (e) => { const s = e.altKey && !e.ctrlKey && !e.metaKey && [...SPACES, {id:"calendar"}, {id:"rules"}][Number(e.code.replace("Digit", "")) - 1]; if (s && !touring()) { e.preventDefault(); switchSpace(s.id); } });
 
 // ---------- the dock
 
@@ -87,7 +100,7 @@ function dock() {
   const live = P.apps.filter((a) => a.live && spaceOf(a.live) === room.at);
   const items = [
     room.at === "exec" && ["building", "Building", "view", "#e8925a", openBuilding], room.at === "finance" && ["orders", "Purchase orders", "receipt", "#d3a94f", () => openOrders()],
-    ...live.sort((a, b) => (a.id === APP) - (b.id === APP) || (b.id === spaceNow().lead) - (a.id === spaceNow().lead) || b.live.kinds.some((k) => k.engine) - a.live.kinds.some((k) => k.engine)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id), a.id === "app_hr" ? P.prompts.filter((q) => !q.answer && q.reviewer === P.person).length : 0]),
+    ...live.sort((a, b) => (a.id === APP) - (b.id === APP) || (b.id === spaceNow()?.lead) - (a.id === spaceNow()?.lead) || b.live.kinds.some((k) => k.engine) - a.live.kinds.some((k) => k.engine)).map((a) => [a.id, a.live.name, a.live.icon, a.live.accent, () => openApp(a.id), a.id === "app_hr" ? P.prompts.filter((q) => !q.answer && q.reviewer === P.person).length : 0]),
     room.at === "platform" && ["tickets", "Service desk", "ticket", "#a8a294", openTickets],
     null,
     ["chrome", "Chrome", "chrome", "#8cb7ff", openChrome],
@@ -114,10 +127,10 @@ whenWindowsChange(() => queueMicrotask(dock));
 
 // ---------- putting it together
 
-if (!practice) onChange(() => {
+if (!practice && !guestRoom) onChange(() => {
   top();
   drawChat();
-  lift();
+  workspaces();
   dock();
   drawTour();
   for (const w of here()) if (!w.min) w.update?.();
@@ -147,7 +160,10 @@ wireChat();
 whenDrafted(() => { if (!touring() && !windows.has(`${APP}:draft`) && innerWidth >= 1100) { const front = here().find((w) => w.node.classList.contains("front")); openApp(APP, true); if (front) focusWindow(front.id); } });
 
 try { delete sessionStorage.retried; } catch { /* no storage */ }
-if (practice) {
+if (guestRoom) {
+  document.body.classList.add("guest");
+  joinCall(guestRoom);
+} else if (practice) {
   const { showPractice } = await import("./practice.js");
   showPractice();
 } else {
@@ -157,7 +173,7 @@ if (practice) {
   setInterval(wake, 2500);
 }
 changed();
-start().then(() => { if (!practice) return tell(); }).catch((e) => { P.failed = e.message; changed(); });
+if (!guestRoom) start().then(() => { if (!practice) return tell(); }).catch((e) => { P.failed = e.message; changed(); });
 
 // For tests/page.mjs.
 window.desk = { P, story, tour, chat, windows, openWindow, whois, visit, spaceOf };

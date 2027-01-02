@@ -34,26 +34,34 @@ const reads = ["view_app", "view_tickets", "view_ticket", "view_channel", "view_
 const code = ["commit_code", "run_code", "view_job", "view_code"];
 const works = [...reads, "post_message", "create_record", "move_record", "draft_app", "use_resource", "make_artifact", "suggest_edit"];
 const agent = (id, name, title, per_second, scope = works, owner = "nadia") => ({ id: `agent_${id}`, name, title, owner: `person_${owner}`, scope, per_second });
+// Stable keys keep signed v8 history, sessions and assignments valid. A
+// custodian administers each key. Only a human mandate inherits their access.
+export const IDENTITIES = [
+  {id:"team_people", name:"People team"},
+  {id:"service_policy", name:"Policy review service"},
+];
+export const delegation = (a) => a.represents?.startsWith("team_") ? "Team" : a.represents ? "Service" : "Human";
+const teamWork = ["view_channel","post_message","view_project","use_resource","make_artifact","suggest_edit"];
 const FLEET = [
-  agent("atlas", "Atlas", "Coordinator", 8, [...works, "view_job"]),
-  agent("forge07", "forge-07", "Drafts apps", 6, [...works, ...code]),
-  agent("warden03", "warden-03", "Checks drafts against the rules", 6),
-  agent("probe21", "probe-21", "Tries to break drafts", 4),
-  agent("scribe12", "scribe-12", "Notes, summaries and slides", 6, [...reads, "post_message", "use_resource", "make_artifact", "suggest_edit"]),
+  { ...agent("atlas", "Chief of staff", "Coordinates app requests for People", 8, [...teamWork,"view_app"]), represents:"team_people" },
+  agent("forge07", "App builder", "Drafts apps", 6, [...works, ...code]),
+  { ...agent("warden03", "Policy reviewer", "Checks drafts against the rules", 6, ["view_app","view_policy","view_channel","post_message"]), represents:"service_policy" },
+  agent("probe21", "App tester", "Tries to break drafts", 4),
+  { ...agent("scribe12", "Document editor", "Notes, summaries and slides", 6, teamWork), represents:"team_people" },
 ];
 // One specialist in each department works its cases. It acts for one person there, and it can't add or approve anything.
 const tries = [...reads, "post_message", "use_resource", "work_record"];
 export const SPECIALISTS = {
-  platform: agent("tracer09", "tracer-09", "Hunts bugs, watches releases", 6, tries, "ada"),
-  people: agent("planner15", "planner-15", "Plans interviews and raises", 6, tries, "nadia"),
-  marketing: agent("quill22", "quill-22", "Checks copy, moves campaign money", 6, tries, "theo"),
-  finance: agent("ledger04", "ledger-04", "Matches the bank, watches the cash", 6, tries, "mei"),
-  sales: agent("broker18", "broker-18", "Prices deals", 6, tries, "lena"),
+  platform: agent("tracer09", "Release analyst", "Hunts bugs, watches releases", 6, tries, "ada"),
+  people: agent("planner15", "Hiring planner", "Plans interviews and raises", 6, tries, "nadia"),
+  marketing: agent("quill22", "Campaign analyst", "Checks copy, moves campaign money", 6, tries, "theo"),
+  finance: agent("ledger04", "Reconciliation analyst", "Matches the bank, watches the cash", 6, tries, "mei"),
+  sales: agent("broker18", "Pricing analyst", "Prices deals", 6, tries, "lena"),
 };
 // Everyone has an assistant of their own. It acts for that person, and nobody else can read what they say to each other.
-const helps = [...reads, ...code, "exchange", "create_record", "post_message", "file_ticket", "auto_approve", "work_record", "use_resource", "make_artifact", "suggest_edit"];
+const helps = [...reads, ...code, "view_po", "exchange", "create_record", "post_message", "file_ticket", "auto_approve", "work_record", "use_resource", "make_artifact", "suggest_edit"];
 export const HELPERS = [["wren", "victoria"], ["pip", "ada"], ["fern", "grace"], ["otto", "ravi"], ["juno", "mei"], ["iris", "nadia"], ["rook", "tomas"], ["dot", "lena"], ["bee", "imogen"], ["sol", "theo"], ["hex", "sam"], ["kai", "mina"]]
-  .map(([id, owner]) => ({ id: `agent_${id}`, name: id[0].toUpperCase() + id.slice(1), title: owner === "victoria" ? "Chief of staff" : "Assistant", owner: `person_${owner}`, scope: helps, per_second: 6, assists: true }));
+  .map(([id, owner]) => ({ id: `agent_${id}`, name: `${PEOPLE.find((p)=>p.id===`person_${owner}`).name.split(" ")[0]}’s assistant`, title: "Personal assistant", owner: `person_${owner}`, scope: helps, per_second: 6, assists: true }));
 export const AGENTS = [...FLEET, ...Object.values(SPECIALISTS), ...HELPERS];
 export const helperOf = (who) => HELPERS.find((h) => h.owner === who)?.id;
 
@@ -111,7 +119,7 @@ export const day = (n) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-const ownerOf = (id) => (id.startsWith("agent_") ? AGENTS.find((a) => a.id === id).owner : null);
+const ownerOf = (id) => (id.startsWith("agent_") ? AGENTS.find((a) => a.id === id).represents ?? AGENTS.find((a) => a.id === id).owner : null);
 /** A block and who wrote it. `[text, author, suggestion, suggester]` */
 const block = ([content, by, suggestion, suggested_by], i) => ({ id: `b${i + 1}`, content, by: by ?? suggested_by, for: ownerOf(by ?? suggested_by), suggestion: suggestion ?? null, suggested_by: suggested_by ?? null });
 const artifact = (id, kind, channel, owner, title, blocks) => ({ id: `art_${id}`, kind, channel: `chan_${channel}`, owner, by: owner, title, blocks: blocks.map(block) });
@@ -124,7 +132,7 @@ const ARTIFACTS = [
     ["## Before they arrive", SCRIBE],
     ["- Starter kit ordered and on the desk by the Friday before\n- Accounts made, with a security key each\n- A buddy from another team", SCRIBE],
     ["## The first day", N],
-    ["Coffee on the 52nd floor at 10, then a morning with their team. Nobody should spend their first day filling in forms.", N, "Coffee on the 52nd floor at 10, then a morning with their team. The paperwork is done before they arrive, so the first day is about people.", SCRIBE],
+    ["Coffee in the café at 10, then a morning with their team. Nobody should spend their first day filling in forms.", N, "Coffee in the café at 10, then a morning with their team. The paperwork is done before they arrive, so the first day is about people.", SCRIBE],
     ["## The first week", N],
     ["1. Ship something small\n2. Meet every head of team\n3. Tell us one thing we should fix", N],
     [null, null, "## How we'll know it worked\n\nAsk each of them the same three questions on day 5 and day 30, and share the answers in #people-team.", SCRIBE],
@@ -191,8 +199,8 @@ export function desk() {
     record("app_hr", "candidate", "nadia", "Screened", "Dara Liu", { name: "Dara Liu", role: "rec_seed007", email: "dara@example.org", skills: "Payroll, audit, SQL", screening: "Handled two country payroll runs." }),
     record("app_hr", "employee", "nadia", "Preboarding", "Jonas Weil", { name: "Jonas Weil", position: "Platform engineer", start: day(10), manager: "person_grace" }),
     record("app_hr", "performance", "nadia", "Goals", "Ada Okafor", { employee: "Ada Okafor", manager: "person_grace", due: day(30), goals: "Cut search latency below 200 ms at p99." }),
-    task("Done", "Draft the incident log", "forge-07", "Incident log"),
-    task("Done", "Check contract tracker against the rules", "warden-03", "Contract tracker"),
+    task("Done", "Draft the incident log", "App builder", "Incident log"),
+    task("Done", "Check contract tracker against the rules", "Policy reviewer", "Contract tracker"),
   ];
   const works = [];
   const bench = (app, kind, owner, stage, engine, title, fields, amount) => {
@@ -212,7 +220,7 @@ export function desk() {
   // [minutes ago, channel, author, text, what it replies to, what it's about]
   const said = [
     [1470, "everyone", "person_tomas", "Isola Hotels signed. Thanks to Lena, who did the hard part."],
-    [1462, "everyone", "person_victoria", "Lovely news. Lena, bring them up to the 52nd floor when they're next in town.", 1],
+    [1462, "everyone", "person_victoria", "Lovely news. Lena, bring them to the office when they're next in town.", 1],
     [1458, "everyone", "person_lena", "They've already asked about the view.", 1],
     [1210, "everyone", "agent_scribe12", "Yesterday in one line: 1 deal won, 2 leave requests approved, 3 app drafts waiting for someone to publish them."],
     [420, "engineering", "person_ravi", "Search has spent 94% of its budget for the month, more than half of it on tokens. I'd rather we finish the index than start on ranking."],
@@ -223,11 +231,11 @@ export function desk() {
     [300, "sales", "person_tomas", "Pell & Harrow is Lena's to close. She can't sign off her own deal, so I will when it's back."],
     [240, "leadership", "person_victoria", "Board slides are in Artifacts. Please fix anything that's wrong, not anything that's plain.", null, "art_board"],
     [236, "leadership", "agent_wren", "I've suggested sharper wording on slide 4. It needs one of you to accept it.", 11],
-    [215, "people", "person_nadia", "The January plan is written up. scribe-12 has two suggestions in it.", null, "art_onboarding"],
+    [215, "people", "person_nadia", "The January plan is written up. Document editor has two suggestions in it.", null, "art_onboarding"],
     [190, "requests", "person_ada", "The incident log draft looks right to me. I asked for it, so someone else has to publish it.", null, "app_incidents"],
     [184, "requests", "agent_atlas", "It's in the app store under Ready to publish. Sam or Victoria can do it.", 14],
     [170, "dmravi_victoria", "person_ravi", "Can I have ten minutes about the reliability role before Thursday?"],
-    [150, "dmmei_victoria", "person_mei", "The hiring sheet is ready for you. Juno added the totals, and I haven't accepted them yet.", null, "art_hiring"],
+    [150, "dmmei_victoria", "person_mei", "The hiring sheet is ready for you. My assistant added the totals, and I haven't accepted them yet.", null, "art_hiring"],
     [95, "dmlena_tomas", "person_tomas", "Is Pell & Harrow really waiting on a signature, or on us?"],
     [90, "dmada_grace", "person_ada", "Could you look at my leave for Wadi Rum when you have a moment?"],
   ];
@@ -236,6 +244,23 @@ export function desk() {
   }));
   for (const h of HELPERS) messages.push({ id: `msg_hello${h.id.slice(6)}`, channel: chanOf(h.id), author: h.id, at: at(60), for: h.owner, thread: null, about: null,
     text: `Morning, ${PEOPLE.find((p) => p.id === h.owner).name.split(" ")[0]}. I look after what needs you. Ask me what's waiting, who's near their budget, or to clear whatever the rules can approve without you.` });
+  const calendars = CHANNELS.filter((c) => c.kind === "assistant" || c.kind === "team" || c.id === "chan_everyone").map((c) => ({
+    id: `cal_${c.id.slice(5)}`, name: c.kind === "assistant" ? "Personal" : c.kind === "open" ? COMPANY : c.name === "people-team" ? "People" : c.name[0].toUpperCase() + c.name.slice(1),
+    owner: "service_setup", channel: c.id,
+  }));
+  const meeting = (calendar, organizer, title, offset, hour, duration, video) => {
+    const time = new Date();
+    time.setDate(time.getDate() + offset);
+    time.setHours(hour, 0, 0, 0);
+    return { id: `meet_seed${calendar}`, calendar: `cal_${calendar}`, organizer, title, start: +time, end: +time + duration * 60_000,
+      room: video ? `call_${crypto.randomUUID().replaceAll("-", "")}` : null, version: 1 };
+  };
+  const meetings = [
+    meeting("everyone", V, "Company update", 0, 10, 30, true),
+    meeting("leadership", M, "Quarterly planning", 0, 14, 45, true),
+    meeting("engineering", "person_ravi", "Search rebuild review", 1, 11, 30, true),
+    meeting("people", N, "New starter orientation", 3, 9, 60, false),
+  ];
   // A command for everything, and then one for each case, because its engine has to work it out first.
-  return [{ apps, prices: PRICES, projects: PROJECTS, records, channels: CHANNELS, artifacts: ARTIFACTS, messages }, ...works.map((w) => ({ works: [w] }))];
+  return [{ apps, prices: PRICES, projects: PROJECTS, records, channels: CHANNELS, artifacts: ARTIFACTS, messages }, ...works.map((w) => ({ works: [w] })), {calendars, meetings}];
 }

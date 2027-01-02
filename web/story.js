@@ -25,12 +25,12 @@ export function addField(manifest, field) {
   return manifest;
 }
 
-const task = (n, what, agent) => ["agent_atlas", "task", { n, what, agent }];
+const task = (n, what, agent) => ["agent_forge07", "task", { n, what, agent }];
 // The first line starts a thread in #app-requests, and everything about this app is a reply to it.
 const SCRIPT = [
   ["person_nadia", "say", "Three people start on 11 January and we're still ordering laptops by email. Could we have a small app for starter kits? Who it's for, what they need, what it costs."],
-  ["agent_atlas", "say", "Yes. I've split it into three tasks. forge-07 drafts it, warden-03 reads it against the live rules, and probe-21 tries to break it."],
-  task(1, "Draft Starter kits", "forge-07"), task(2, "Check it against the rules", "warden-03"), task(3, "Try to break it", "probe-21"),
+  ["agent_atlas", "say", "Yes. I've split it into three tasks. App builder drafts it, Policy reviewer reads it against the live rules, and App tester tries to break it."],
+  task(1, "Draft Starter kits", "App builder"), task(2, "Check it against the rules", "Policy reviewer"), task(3, "Try to break it", "App tester"),
   ["agent_forge07", "move", { n: 1, stage: "Working" }],
   ["agent_forge07", "draft", () => latest(), 1_240_000],
   ["agent_forge07", "say", "Draft 1 is up, with seven fields and one approval. It's a description, not code, so there's nothing to deploy.", APP],
@@ -39,9 +39,9 @@ const SCRIPT = [
   ["agent_forge07", "say", "Done. Needed by is a required date in the new draft."],
   ["agent_forge07", "move", { n: 1, stage: "Done" }],
   ["person_ravi", "say", "And anything over $10,000 should come to me, not Grace."],
-  ["agent_warden03", "move", { n: 2, stage: "Working" }],
+  ["agent_forge07", "move", { n: 2, stage: "Working" }],
   ["agent_warden03", "say", "That's already true, so the app doesn't have to say it. Grace approves up to $10,000 in every app here, and this one gets the same rule. Kits of $1,500 or less won't need anyone."],
-  ["agent_warden03", "move", { n: 2, stage: "Done" }],
+  ["agent_forge07", "move", { n: 2, stage: "Done" }],
   ["agent_probe21", "move", { n: 3, stage: "Working" }],
   ["agent_probe21", "probe"],
   ["agent_probe21", "move", { n: 3, stage: "Done" }],

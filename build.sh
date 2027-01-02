@@ -2,6 +2,7 @@
 # Builds everything the page serves into dist/web, or what tests/cluster.mjs needs (./build.sh native).
 # Needs: Rust with the wasm32-unknown-unknown and aarch64-unknown-linux-musl targets, cargo-zigbuild
 # (pip install ziglang cargo-zigbuild), Node 24.20+ with npm, and curl, dpkg-deb and mkfs.ext4 for the old service desk.
+# The meeting client also needs wasm-bindgen-cli 0.2.131.
 set -eu
 cd "$(dirname "$0")"
 UNKERNEL=0.3.0-261211-8c60aa6
@@ -30,10 +31,18 @@ fi
 if [ ! -d node_modules/ws ] || [ ! -d node_modules/ipaddr.js ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
   npm ci --ignore-scripts
 fi
+cargo build -q -p meet
+(cd apps/call && cargo build -q --release --target wasm32-unknown-unknown)
+cargo build -q --release -p conference --features hosted --target wasm32-unknown-unknown
+wasm-bindgen --target web --no-typescript --out-name room --out-dir dist/meeting \
+  target/wasm32-unknown-unknown/release/conference.wasm
+cp tools/meeting-worker.js dist/meeting/
 cargo zigbuild -q --release --target aarch64-unknown-linux-musl -p noded
 rm -rf dist/web
 mkdir -p dist/web/vendor dist/npm
 cp -r web/* dist/web/
+wasm-bindgen --target web --no-typescript --out-name meeting --out-dir dist/web \
+  apps/call/target/wasm32-unknown-unknown/release/call.wasm
 cp apps/books/app.toml apps/books/schema.sql dist/web/
 cp apps/desk/app.toml dist/web/desk.toml
 cp apps/tickets/app.toml dist/web/tickets.toml
@@ -66,6 +75,9 @@ if [ ! -d dist/vnc/node_modules/@novnc/novnc ]; then
   npm install --no-save --ignore-scripts --prefix dist/vnc "@novnc/novnc@$NOVNC"
 fi
 cp -r dist/vnc/node_modules/@novnc/novnc dist/web/vendor/novnc
+if [ -n "${INTENTOS_BROWSER_CHUNKS:-}" ]; then
+  cp -r "$INTENTOS_BROWSER_CHUNKS" dist/web/vendor/browser
+else
 if [ ! -f dist/browser/chromium.gz ]; then
   node --use-env-proxy --use-system-ca tools/build-browser.mjs
 fi
@@ -73,6 +85,7 @@ if [ ! -f dist/browser/chunks-2m/index.json ] || [ dist/browser/chromium.gz -nt 
   node tools/pack-browser.mjs
 fi
 cp -r dist/browser/chunks-2m dist/web/vendor/browser
+fi
 node --input-type=module -e '
   import { readFileSync, writeFileSync } from "node:fs";
   const file = "dist/web/vendor/browser/index.json", index = JSON.parse(readFileSync(file));

@@ -48,6 +48,8 @@ CREATE TABLE org_unit (
   unit_id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   parent TEXT REFERENCES org_unit (unit_id),
+  position INTEGER NOT NULL DEFAULT 0,
+  blocked TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(blocked)),
   mail_blocked INTEGER NOT NULL DEFAULT 0 CHECK (mail_blocked IN (0, 1)),
   office_only INTEGER NOT NULL DEFAULT 0 CHECK (office_only IN (0, 1))
 ) STRICT, WITHOUT ROWID;
@@ -80,3 +82,8 @@ CREATE TABLE chrome_policy (
   version INTEGER PRIMARY KEY,
   sites   TEXT NOT NULL CHECK (json_valid(sites))
 ) STRICT;
+
+CREATE TABLE delegation_scope (
+  agent TEXT PRIMARY KEY REFERENCES principal (principal_id),
+  actions TEXT NOT NULL CHECK (json_valid(actions))
+) STRICT, WITHOUT ROWID;

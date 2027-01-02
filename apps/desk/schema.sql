@@ -65,7 +65,7 @@ CREATE TABLE message (
   channel_id TEXT    NOT NULL REFERENCES channel (channel_id),
   thread_id  TEXT    REFERENCES message (message_id),  -- the message this one replies to
   author     TEXT    NOT NULL,
-  acting_for TEXT,                           -- the person, when an agent speaks
+  acting_for TEXT,                           -- the person, team or service an agent represents
   said_at    INTEGER NOT NULL,
   text       TEXT    NOT NULL,
   about_id   TEXT,                           -- a record, app or artifact to show with it
@@ -73,6 +73,26 @@ CREATE TABLE message (
   direction  TEXT    CHECK (direction IN ('in','out'))
 ) STRICT;
 CREATE INDEX message_by_channel ON message (channel_id, ordinal);
+
+CREATE TABLE calendar (
+  calendar_id TEXT PRIMARY KEY REFERENCES object (object_id),
+  channel_id  TEXT NOT NULL REFERENCES channel (channel_id),
+  name        TEXT NOT NULL COLLATE NOCASE,
+  owner       TEXT NOT NULL,
+  UNIQUE (channel_id, name)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE meeting (
+  meeting_id  TEXT PRIMARY KEY,
+  calendar_id TEXT NOT NULL REFERENCES calendar (calendar_id),
+  organizer   TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  starts_at   INTEGER NOT NULL,              -- Unix milliseconds
+  ends_at     INTEGER NOT NULL CHECK (ends_at > starts_at),
+  room        TEXT,
+  version     INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE INDEX meetings_by_calendar ON meeting (calendar_id, starts_at);
 
 CREATE TABLE artifact (
   artifact_id TEXT PRIMARY KEY REFERENCES object (object_id),

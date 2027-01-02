@@ -24,6 +24,11 @@ assert.deepEqual(final, { ...manifest(a.slice(1, 3)), ...manifest(b) });
 assert.throws(() => plan(old, b[0].bytes, b), /disagree/);
 assert.throws(() => plan(old, a[0].bytes, b.slice(0, 2)), /Incomplete/);
 
+const browserChunk = (v, data = "chunk") => hashOf(`/${v}/vendor/browser/base-0.bin`, data);
+assert.equal(browserChunk(next), browserChunk(prior));
+assert.notEqual(browserChunk(next), browserChunk(prior, "updated"));
+assert.notEqual(hashOf(`/${next}/main.js`, "app"), hashOf(`/${prior}/main.js`, "app"));
+
 const posts = [];
 await upload(b, async (what, body) => {
   posts.push(what);

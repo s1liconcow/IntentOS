@@ -1,0 +1,66 @@
+<header class="gvc-top">
+  <span class="gvc-mark" data-icon="video"></span>
+  <div class="gvc-title"><h2 id="gvc-title"></h2><p id="gvc-subtitle">Audio &amp; video preview</p></div>
+  <span class="gvc-secure live-only" title="Audio, camera and presentations are encrypted between browsers" data-icon="shield">WebRTC</span>
+  <time id="gvc-elapsed" class="live-only">00:00</time>
+  <button class="live-only" data-act="copy" data-icon="copy" aria-label="Copy link"><span>Copy link</span></button>
+  <button class="live-only" data-act="layout" data-icon="gallery"><span>Gallery</span></button>
+  <button class="live-only" data-act="mini" data-icon="mini" title="Minimize to desk" aria-label="Minimize to desk"></button>
+  <button data-act="move" data-icon="move" title="Move to other side" aria-label="Move to other side"></button>
+  <button class="live-only" data-act="restore" data-icon="full" title="Return to call" aria-label="Return to call"></button>
+  <button data-act="full" data-icon="full" title="Full screen" aria-label="Full screen"></button>
+  <button data-act="leave" class="before-only" data-icon="close" aria-label="Cancel"></button>
+</header>
+<div class="gvc-room">
+  <section class="gvc-stage" aria-label="Video tiles"></section>
+  <aside class="gvc-side">
+    <header class="live-only"><h3 class="gvc-panel-name"></h3>
+      <button data-act="dismiss" data-icon="close" aria-label="Close panel"></button></header>
+    <section id="gvc-lobby" class="before-only">
+      <h2>Ready to join?</h2>
+      <label>Display name<input id="gvc-name" maxlength="48" autocomplete="name" placeholder="Your name" required></label>
+    </section>
+    <section id="gvc-devices">
+      <label>Microphone<select id="gvc-audio"><option value="">Default microphone</option></select></label>
+      <div class="gvc-meter" title="Microphone level"><i></i></div>
+      <label>Camera<select id="gvc-video"><option value="">Default camera</option></select></label>
+      <p>Choose a device before you turn it on, or switch devices during the call.</p>
+    </section>
+    <section class="before-only gvc-actions">
+      <button data-act="join" class="primary"></button>
+      <p id="gvc-info"></p>
+      <p>The first person in becomes host. Only share the link with people you want to join.</p>
+    </section>
+    <section class="gvc-wait">
+      <h2>Waiting for the host</h2>
+      <p>Your camera and microphone stay in preview until you’re admitted.</p>
+      <button data-act="leave">Leave waiting room</button>
+    </section>
+    <section id="gvc-people"></section>
+    <section id="gvc-chat">
+      <p>Visible to everyone currently in this meeting. Messages disappear when you leave.</p>
+      <ol role="log" aria-label="Meeting chat"></ol>
+      <form>
+        <input aria-label="Message everyone" placeholder="Message everyone" maxlength="1000" autocomplete="off" required>
+        <button class="primary" aria-label="Send message" data-icon="send"></button>
+      </form>
+    </section>
+  </aside>
+</div>
+<div class="gvc-feedback" role="status" aria-live="polite" hidden></div>
+<div class="gvc-reactions" aria-label="Choose a reaction" hidden></div>
+<footer class="gvc-tools">
+  <button data-act="audio" data-icon="mic" title="Microphone (Alt+A)" aria-pressed="false"><span>Mic off</span></button>
+  <button data-act="video" data-icon="video" title="Camera (Alt+V)" aria-pressed="false"><span>Camera off</span></button>
+  <button class="live-only" data-act="screen" data-icon="screen" aria-pressed="false"><span>Share screen</span></button>
+  <i class="live-only"></i>
+  <button class="live-only" data-act="people" aria-label="People" data-icon="people"><span>People</span><b hidden></b></button>
+  <button class="live-only" data-act="chat" aria-label="Chat" data-icon="chat"><span>Chat</span><b hidden></b></button>
+  <button class="live-only" data-act="hand" data-icon="hand" title="Raise hand (Alt+H)" aria-pressed="false"><span>Raise hand</span></button>
+  <button class="live-only" data-act="react" data-icon="smile"><span>React</span></button>
+  <button class="live-only" data-act="devices" data-icon="settings"><span>Settings</span></button>
+  <button class="live-only gvc-hangup" data-act="leave" data-icon="leave"><span>Leave</span></button>
+</footer>
+<section class="gvc-confirm" role="alertdialog" aria-label="Confirm action" hidden>
+  <div><h3></h3><p></p><footer><button data-act="cancel">Cancel</button><button class="gvc-hangup" data-act="confirm"></button></footer></div>
+</section>

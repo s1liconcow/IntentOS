@@ -85,7 +85,7 @@ export const CASES = {
         "asks": ["Coding"],
         "most": 3,
         "busy": [4, 5, 8, 18, 24, 30, 34, 35],
-        "holds": [{"slot": 14, "what": "Focus time", "mind": 1}, {"slot": 27, "what": "Pairing with forge-07", "mind": 2}]
+        "holds": [{"slot": 14, "what": "Focus time", "mind": 1}, {"slot": 27, "what": "Pairing with App builder", "mind": 2}]
       },
       {
         "id": "person_nadia",

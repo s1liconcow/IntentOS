@@ -1,3 +1,4 @@
+import { invite, joinButton, joinCall } from "./calls.js";
 // The chat drawer: channels, direct messages and each person's own assistant, with a thread for every piece of work.
 import { $, clock, draw, el, face, icon, isAgent, money, nameOf, whois } from "./ui.js";
 import { DESK, P, appOf, changed, channelOf, directoryPeople, ended, kindOf, onIdentityChange, run } from "./platform.js";
@@ -88,6 +89,7 @@ function find(id) {
 }
 const KIND = { doc: "Document", slides: "Presentation", sheet: "Sheet", dashboard: "Dashboard" };
 function attached(id) {
+  if (/^call_[a-f0-9]{32}$/.test(id)) return el("div", { className: "acts call-invite" }, joinButton(id), invite(id));
   const it = find(id), box = (glyph, title, line, ...acts) => el("div", { className: "about" }, el("span", { className: "glyph" }, icon(glyph, 18)), el("div", {}, el("b", {}, title), line), el("div", { className: "acts" }, ...acts));
   if (!it) return P.ready && el("div", { className: "about soft" }, `${nameOf(P.person)} can't open what's attached here.`);
   if (id.startsWith("rec_")) {
@@ -121,7 +123,7 @@ function line(m, prev, replies, isRoot, note) {
   return [
     fresh && el("li", { className: "day" }, day(m) === new Date().toDateString() ? "Today" : new Date(m.at / 1000).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })),
     el("li", { className: `${same ? "same" : ""} ${agent ? "from-agent" : ""}`, data: { msg: m.id } }, face(m.author), el("div", {},
-      el("p", { className: "from" }, el("b", {}, nameOf(m.author)), agent && el("span", { className: "tag" }, `agent for ${nameOf(m.for).split(" ")[0]}`), origin(m.id, m.author, { what: "this message" }), el("time", {}, clock(m.at))),
+      el("p", { className: "from" }, el("b", {}, nameOf(m.author)), agent && el("span", { className: "tag" }, `for ${nameOf(m.for)}`), origin(m.id, m.author, { what: "this message" }), el("time", {}, clock(m.at))),
       m.mail && mailMeta(m),
       note && !m.mail && !same && el("span", {className:"tag"}, "Internal note"),
       el("p", { className: "words" }, m.text), m.about && attached(m.about),
@@ -167,6 +169,7 @@ export function drawChat() {
   draw($("chat-title"), [c?.id, c && titleOf(c), rest, P.person, chat.pane, !!c], () => [el("button", { type: "button", id: "pick-channel", data: { key: "pick" }, aria: { label: "Choose a channel", expanded: String(chat.pane === "list") }, onclick: () => { chat.pane = chat.pane === "list" ? "talk" : "list"; drawChat(); } }, c ? signOf(c, 17) : icon("chat", 17), el("h2", {}, c ? titleOf(c) : "Chat"), rest > 0 && el("i", {}, String(rest)))]);
   $("chat-topic").textContent = c ? aboutLine(c) : "";
   draw($("chat-tools"), [chat.size, story.paused, story.done, c?.id, c?.mail_mode], () => [
+    c && el("button", { type: "button", className: "wbtn", title: "Start group video call", aria: { label: "Start group video call" }, onclick: () => joinCall(null, c) }, icon("video", 17)),
     c?.id === REQUESTS && !story.done && el("button", { type: "button", id: "pause", className: "wbtn", data: { key: "pause" },
       title: story.paused ? "Resume the story" : "Pause the story", aria: { label: story.paused ? "Resume" : "Pause" },
       onclick: () => { story.paused = !story.paused; changed(); } }, icon(story.paused ? "resume" : "pause",17)),
@@ -201,7 +204,7 @@ export function drawChat() {
        c.mail_mode !== "out" && el("button", {type:"button",onclick:()=>openMail(c,null,true)},"Incoming email")]
     : (CHIPS[c?.kind] ?? (chat.channel === REQUESTS ? CHIPS.requests.slice(draft ? 0 : 1) : [])).map((t) => el("button", { type: "button", onclick: () => post(t) }, t)));
   $("say").disabled = !P.ready || !c;
-  $("say").placeholder = !c ? "" : c.id === REQUESTS ? "Ask Atlas to change the app" : c.kind === "assistant" ? `Ask ${titleOf(c)}` : c.kind === "direct" ? `Message ${titleOf(c).split(" ")[0]}` : `Write in ${titleOf(c)}`;
+  $("say").placeholder = !c ? "" : c.id === REQUESTS ? "Ask the chief of staff to change the app" : c.kind === "assistant" ? `Ask ${titleOf(c)}` : c.kind === "direct" ? `Message ${titleOf(c).split(" ")[0]}` : `Write in ${titleOf(c)}`;
   $("chat-note").textContent = c?.kind === "direct" ? `${titleOf(c).split(" ")[0]} won't answer by themselves. Act as them to reply.` : "";
 
   // The thread

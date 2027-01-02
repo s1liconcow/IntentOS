@@ -41,7 +41,7 @@ type Session = {
 };
 
 action read, write;
-action view_po in [read] appliesTo { principal: [Person], resource: [PurchaseOrder], context: Session };
+action view_po in [read] appliesTo { principal: [Person, Agent], resource: [PurchaseOrder], context: Session };
 action view_ledger in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
 action view_people in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
 action view_directory_groups in [read] appliesTo { principal: [Person], resource: [Cell], context: Session };
@@ -65,7 +65,8 @@ action move_record in [write] appliesTo { principal: [Person, Agent], resource: 
 action work_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action approve_record in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
 action auto_approve in [write] appliesTo { principal: [Person, Agent], resource: [Record], context: Session };
-action view_channel in [read] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
+action schedule, start_call in [write] appliesTo { principal: [Person], resource: [Channel], context: Session };
+action view_calendar, view_channel in [read] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
 action post_message in [write] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
 action make_artifact in [write] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };
 action edit_artifact in [write] appliesTo { principal: [Person, Agent], resource: [Channel], context: Session };

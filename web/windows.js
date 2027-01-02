@@ -122,7 +122,7 @@ export const openShop = () => openWindow("shop", { title: "App store", glyph: "s
         el("div", { className: "tiles" }, ...waiting.map((a) => tile(a.draft, origin(a.id, a.drafted_by, { what: a.draft.name }), `Draft ${a.draft_version}, by ${nameOf(a.drafted_by)} for ${nameOf(a.owner)}`,
           publishButton(a, "shop"),
           el("button", { type: "button", data: { key: `prev-${a.id}` }, onclick: () => openApp(a.id, true) }, "Preview"), look(a, true)))),
-        ...SPACES.map((s) => [el("h3", { className: "storey" }, el("b", {}, String(s.floor)), ` ${s.name}`), el("div", { className: "tiles" },
+        ...SPACES.map((s) => [el("h3", { className: "storey" }, ` ${s.name}`), el("div", { className: "tiles" },
           s.id === "finance" && tile({ name: "Purchase orders", tagline: "Ask, approve, and post the commitment", icon: "receipt", accent: "#d3a94f" }, null, "Built by the finance team, with a ledger behind it", el("button", { type: "button", className: "primary", data: { key: "open-po" }, onclick: () => openOrders() }, "Open")),
           s.id === "platform" && tile({ name: "Service desk", tagline: "A program from 2014, unchanged, behind the same rules", icon: "ticket", accent: "#a8a294" }, null, "Moved in from an old server, disk and all", el("button", { type: "button", className: "primary", data: { key: "open-tickets" }, onclick: () => openTickets() }, "Open")),
           ...live.filter((a) => spaceOf(a.live) === s.id).map((a) => tile(a.live, origin(a.id, a.drafted_by, { what: a.live.name }), `Version ${a.live_version}, published by ${nameOf(a.published_by)}`, el("button", { type: "button", className: "primary", data: { key: `open-${a.id}` }, onclick: () => openApp(a.id) }, "Open"), look(a, false))))]),
@@ -167,17 +167,17 @@ export const openEngine = () => openWindow("engine", { title: "Engine room", gly
 
 // ---------- the welcome
 
-export const openWelcome = () => openWindow("welcome", { title: "Welcome to the 52nd floor", glyph: "view", accent: "#e8925a" }, (w) => {
+export const openWelcome = () => openWindow("welcome", { title: "Welcome to Halden Rowe", glyph: "view", accent: "#e8925a" }, (w) => {
   const state = el("div", { className: "boot", aria: { role: "status" } });
   const go = (label, note, f) => el("li", {}, el("button", { type: "button", onclick: f }, el("b", {}, label), el("span", {}, note)));
   const assistant = el("li");
   w.foot.append(el("span", {}, "People, companies and history here are made up."));
   return { body: el("div", { className: "body welcome" },
     el("h3", {}, "Your company's software, written by agents and held to one set of rules"),
-    el("p", {}, `This is ${COMPANY}, seen from the top. Each department has a floor with apps of its own, and the lift is on the left. Nearly every app is a page of description that an agent wrote. Identity, data, policy and the engines that check the work sit underneath, and no app can go round them.`), state,
+    el("p", {}, `This is ${COMPANY}, seen from the top. Switch between department workspaces in the top bar. Nearly every app is a page of description that an agent wrote. Identity, data, policy and the engines that check the work sit underneath, and no app can go round them.`), state,
     el("ul", { className: "tries" },
-      go("Put the departments to work", "Nine cases across five floors. Hand them to the agents, then sign off what holds up.", () => { closeWindow("welcome"); openBuilding(); }),
-      go("Go down to Engineering", "Hunt a bug through 22 builds, then let the fixed one out a step at a time.", () => { closeWindow("welcome"); visit("platform"); }),
+      go("Put the departments to work", "Nine cases across five departments. Hand them to the agents, then sign off what holds up.", () => { closeWindow("welcome"); openBuilding(); }),
+      go("Open Engineering", "Hunt a bug through 22 builds, then let the fixed one out a step at a time.", () => { closeWindow("welcome"); visit("platform"); }),
       go("Watch an app being made", "Nadia needs one. The agents are drafting it in a thread, and you can change it.", () => { closeWindow("welcome"); openShop(); showChat(REQUESTS, P.messages.some((m) => m.id === "msg_storya00") ? "msg_storya00" : null); }),
       assistant,
       go("Sign off a deal", "See every rule that bears on it first. Then act as Lena and try the same.", () => { closeWindow("welcome"); openApp("app_crm"); }),

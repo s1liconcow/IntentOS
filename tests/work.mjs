@@ -336,7 +336,7 @@ export const work = {
       app, kind, cost_center: "platform", fields: JSON.stringify(fields), amount: fields.value ?? 0,
     }, code);
     const move = (record, stage, code, revision = "1") => send("ada", "move", { record, stage, revision }, code);
-    const slot = { what: "Standup", on: "2027-03-11", room: "Library, 40th", time: "Morning" };
+    const slot = { what: "Standup", on: "2027-03-11", room: "Library", time: "Morning" };
     const room = await create("app_rooms", "booking", slot);
     await create("app_rooms", "booking", slot, "rejected");
     await move(room, "Cancelled");
@@ -455,7 +455,7 @@ export const work = {
     assert.ok((await rows("nadia", "artifacts")).some((r) => r.title === deck.title && r.blocks.length === 2));
     await send("nadia", "cancel_job", { job: update });
     const create = { app: "app_fleet", kind: "task", amount: 0, cost_center: "platform",
-      fields: JSON.stringify({ what: "Investigate latency", agent: "Pip", app: "Search" }) };
+      fields: JSON.stringify({ what: "Investigate latency", agent: "Ada’s assistant", app: "Search" }) };
     await send("pip", "create", create, "denied");
     const one = await assign("ada", "create", create, { agent: "agent_pip" });
     await send("pip", "create", { ...create, job: one });

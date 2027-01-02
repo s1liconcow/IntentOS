@@ -12,7 +12,12 @@ const types = {
   ".sql": "text/plain", ".webp": "image/webp", ".json": "application/json",
 };
 
-export const hashOf = (path, bytes) => createHash("sha256").update(bytes).update(root + path).digest("hex").slice(0, 32);
+export function hashOf(path, bytes) {
+  // Keep the first Chromium release's upload namespace across desk releases.
+  // Pages can reuse unchanged chunks while each release still has its own URLs.
+  const key = path.replace(/^\/v-[a-f0-9]{10}(?=\/vendor\/browser\/)/, "/v-c922c03871");
+  return createHash("sha256").update(bytes).update(root + key).digest("hex").slice(0, 32);
+}
 export function assets() {
   return readdirSync(root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
     const local = `${f.parentPath}/${f.name}`, path = local.slice(root.length), bytes = readFileSync(local);

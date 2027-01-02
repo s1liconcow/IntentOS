@@ -55,6 +55,9 @@ const WORK: &str = "id engine version input output findings app kind";
 const WORKS: &str = "SELECT record_id, engine, version, input, output, findings, app_id, kind FROM work JOIN record USING (record_id)";
 const CHANNEL: &str = "id name topic kind members address mail_mode";
 const CHANNELS: &str = "SELECT channel_id, name, topic, kind, members, address, mail_mode FROM channel";
+const CALENDARS: &str = "SELECT calendar_id, channel_id, name, owner FROM calendar";
+const MEETINGS: &str = "SELECT meeting_id, calendar_id, organizer, title, starts_at, ends_at, room, version FROM meeting";
+const MEETING: &str = "id calendar organizer title start end room version";
 const PROJECT: &str = "id name cost_center app earns cap";
 const PROJECTS: &str = "SELECT project_id, name, cost_center, app_id, earns, cap FROM project";
 const BLOCK: &str = "id version content by for suggestion suggested_by position";
@@ -219,7 +222,7 @@ fn new_id(cmd: &Command, kind: &str) -> String {
 impl Guest for Desk {
     fn describe(object: String) -> Result<String, Rejection> {
         let id = object.as_str();
-        // Messages and artifacts have the access of the channel they're in.
+        // Messages, artifacts and calendars use the channel's membership.
         let within = |sql: &str, what: &str| -> Result<Json, Rejection> {
             let found = rows(sql, &[text(id)], "id")?.pop().ok_or_else(|| no("not_found", format!("there's no such {what}")))?;
             channel(str_of(&found, "id")?)
@@ -236,6 +239,7 @@ impl Guest for Desk {
             "proj" => projects()?.into_iter().find(|p| p["id"] == id).ok_or_else(|| no("not_found", "there's no such project"))?,
             "msg" => within("SELECT channel_id FROM message WHERE message_id = ?", "message")?,
             "art" => within("SELECT channel_id FROM artifact WHERE artifact_id = ?", "artifact")?,
+            "cal" => within("SELECT channel_id FROM calendar WHERE calendar_id = ?", "calendar")?,
             _ => {
                 let mut r = [record(id)?];
                 judged(&mut r)?;
@@ -338,6 +342,20 @@ impl Guest for Desk {
             "desk.cap_set" => {
                 tables::execute("UPDATE project SET cap = ? WHERE project_id = ?", &[n("amount"), s("project")])?;
             }
+            "desk.calendar_added" => {
+                tables::execute("INSERT INTO calendar VALUES (?, ?, ?, ?)", &[s("id"), s("channel"), s("name"), s("owner")])?;
+            }
+            "desk.calendar_removed" => {
+                tables::execute("DELETE FROM calendar WHERE calendar_id = ?", &[s("calendar")])?;
+            }
+            "desk.meeting_saved" => {
+                tables::execute("INSERT INTO meeting VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(meeting_id) DO UPDATE SET
+                    title = excluded.title, starts_at = excluded.starts_at, ends_at = excluded.ends_at, room = excluded.room, version = excluded.version",
+                    &[s("id"), s("calendar"), s("organizer"), s("title"), n("start"), n("end"), s("room"), n("version")])?;
+            }
+            "desk.meeting_cancelled" => {
+                tables::execute("DELETE FROM meeting WHERE meeting_id = ?", &[s("meeting")])?;
+            }
             "desk.channel_opened" => {
                 let v = [s("id"), s("name"), s("topic"), s("kind"), text(p["members"].to_string()), s("address"),
                     text(p["mail_mode"].as_str().unwrap_or("off"))];
@@ -438,6 +456,14 @@ impl Guest for Desk {
             }
             "desk.projects" => described(projects()?),
             "desk.channels" => described(rows(&format!("{CHANNELS} ORDER BY channel_id"), &[], CHANNEL)?),
+            "desk.calendars" => {
+                let mut list = in_channels(rows(&format!("{CALENDARS} ORDER BY name, calendar_id"), &[], "id channel name owner")?)?;
+                for cal in &mut list {
+                    cal["meetings"] = json!(rows(&format!("{MEETINGS} WHERE calendar_id = ? ORDER BY starts_at, meeting_id"),
+                        &[text(str_of(cal, "id")?)], MEETING)?);
+                }
+                json!(list)
+            }
             "desk.chat" => mail::chat()?,
             "desk.artifacts" => {
                 let sql = "SELECT artifact_id, kind, title, channel_id, owner, made_by FROM artifact ORDER BY title";
@@ -491,7 +517,7 @@ impl Desk {
                 }
                 let kinds = [
                     ("projects", "desk.project_imported"), ("records", "desk.record_imported"), ("channels", "desk.channel_opened"),
-                    ("artifacts", "desk.artifact_made"), ("messages", "desk.message_imported"),
+                    ("calendars", "desk.calendar_added"), ("artifacts", "desk.artifact_made"), ("messages", "desk.message_imported"),
                 ];
                 for (resource, micros) in body["prices"].as_object().into_iter().flatten() {
                     events.push(event("desk.price_set", &format!("price_{resource}"), json!({ "resource": resource, "micros": micros })));
@@ -509,6 +535,9 @@ impl Desk {
                         }
                         events.push(event(kind, str_of(&r, "id")?, r.clone()));
                     }
+                }
+                for meeting in body["meetings"].as_array().into_iter().flatten() {
+                    events.push(event("desk.meeting_saved", str_of(meeting, "calendar")?, meeting.clone()));
                 }
                 for w in body["works"].as_array().into_iter().flatten() {
                     let (id, by) = (str_of(w, "id")?, str_of(w, "by")?);
@@ -629,8 +658,62 @@ impl Desk {
                 let members = json!({ "teams": [], "people": two, "agents": [] });
                 Ok(vec![event("desk.channel_opened", &id, json!({ "id": id, "name": "", "topic": "", "kind": "direct", "members": members }))])
             }
+            "desk.add_calendar" => {
+                let id = new_id("cal");
+                let name = str_of(&body, "name")?.trim();
+                if name.is_empty() { return Err(no("invalid", "enter a calendar name")); }
+                let taken = rows("SELECT calendar_id FROM calendar WHERE channel_id = ? AND name = ?",
+                    &[text(str_of(&body, "channel")?), text(name)], "id")?;
+                if !taken.is_empty() { return Err(no("rejected", "that calendar already exists here")); }
+                Ok(vec![event("desk.calendar_added", &id, json!({ "id": id, "name": name, "channel": body["channel"], "owner": person }))])
+            }
+            "desk.remove_calendar" => {
+                let id = str_of(&body, "calendar")?;
+                let cal = one(CALENDARS, "calendar_id", id, "id channel name owner", "calendar")?;
+                if cal["owner"] != person { return Err(no("denied", "only the creator can remove this calendar")); }
+                if !rows("SELECT meeting_id FROM meeting WHERE calendar_id = ? LIMIT 1", &[text(id)], "id")?.is_empty() {
+                    return Err(no("rejected", "remove the calendar's events first"));
+                }
+                Ok(vec![event("desk.calendar_removed", id, body.clone())])
+            }
+            "desk.schedule" | "desk.cancel_meeting" => {
+                let cal = str_of(&body, "calendar")?;
+                let mut room = Json::Null;
+                let id = if let Some(id) = body["meeting"].as_str() {
+                    let prev = one(MEETINGS, "meeting_id", id, MEETING, "event")?;
+                    if prev["calendar"] != cal { return Err(no("not_found", "no such event on this calendar")); }
+                    if prev["organizer"] != person { return Err(no("denied", "only the organizer can change this event")); }
+                    if prev["version"] != body["base"] { return Err(no("rejected", "the event changed, open it again")); }
+                    room = prev["room"].clone();
+                    id.to_owned()
+                } else {
+                    if body["base"] != 0 { return Err(no("invalid", "start a new event at version zero")); }
+                    new_id("meet")
+                };
+                if cmd.name == "desk.cancel_meeting" {
+                    return Ok(vec![event("desk.meeting_cancelled", cal, body.clone())]);
+                }
+                if body["end"].as_i64() <= body["start"].as_i64() { return Err(no("invalid", "the event must end after it starts")); }
+                let title = str_of(&body, "title")?.trim();
+                if title.is_empty() { return Err(no("invalid", "enter an event title")); }
+                if body["video"] == 0 { room = Json::Null; }
+                else if room.is_null() { room = json!(new_id("call")); }
+                Ok(vec![event("desk.meeting_saved", cal, json!({
+                    "id": id, "calendar": cal, "title": title, "organizer": person, "room": room,
+                    "start": body["start"], "end": body["end"], "version": body["base"].as_i64().unwrap_or(0) + 1,
+                }))])
+            }
+            "desk.start_call" => {
+                let id = new_id("msg");
+                Ok(vec![event("desk.message_posted", &id, json!({
+                    "id": id, "channel": body["channel"], "text": "Started a group video call.", "about": new_id("call"),
+                }))])
+            }
             "desk.post" => {
                 let id = new_id("msg");
+                if body["about"].as_str().is_some_and(|id| id.starts_with("call_")) {
+                    return Err(no("invalid", "use the group call command to post a call invitation"));
+                }
                 if let Some(root) = body["thread"].as_str() {
                     let found = rows("SELECT channel_id, thread_id FROM message WHERE message_id = ?", &[text(root)], "channel thread")?.pop();
                     let found = found.ok_or_else(|| no("not_found", "there's no such message to reply to"))?;

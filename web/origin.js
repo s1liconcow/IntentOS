@@ -19,7 +19,7 @@ async function show(at, object, by, part, cell) {
   box._key = null;
   const head = [
     el("header", {}, face(by, "small"), el("div", {}, el("h3", {}, agent ? `${part ? "Last written" : "Made"} by ${nameOf(by)}, an agent` : by === "policy" ? "Decided by a rule" : by === "service_setup" ? "Came with the demo" : `${part ? "Last written" : "Made"} by ${nameOf(by)}`),
-      agent && el("p", { className: "soft" }, `It acts for ${nameOf(whois(by).owner)}, and can't do more than they may.`))),
+      agent && el("p", { className: "soft" }, `It acts for ${nameOf(whois(by).represents ?? whois(by).owner)} within its delegated permissions.`))),
   ];
   box.replaceChildren(...head, el("p", { className: "soft" }, "Reading its history…"));
   if (!box.matches(":popover-open")) box.showPopover();

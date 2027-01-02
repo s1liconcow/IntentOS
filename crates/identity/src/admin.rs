@@ -127,7 +127,8 @@ fn validate_profile(db: &Db, p: &Person, actor: &Person) -> Result<(), Rejection
         return Err(invalid("choose an approval limit between 0 and 10000000000"));
     }
     let units = read_units(db).map_err(sql)?;
-    if p.ou == "ou_pending" || !units.contains_key(&p.ou) || units.values().any(|u| u.parent.as_ref() == Some(&p.ou)) {
+    let already_assigned = person(db, &p.id).is_ok_and(|(previous,_)| previous.ou == p.ou);
+    if p.ou == "ou_pending" || !units.contains_key(&p.ou) || (!already_assigned && units.values().any(|u| u.parent.as_ref() == Some(&p.ou))) {
         return Err(invalid("choose a department for this account"));
     }
     manages(actor, p)
@@ -165,7 +166,7 @@ fn create_user(db: &Db, body: &Value, actor: &Person) -> Result<NewEvent, Reject
         name: required_text(text(body, "name")?, "name")?.into(),
         title: required_text(text(body, "title")?, "title")?.into(),
         team: team.into(),
-        ou: if body.get("ou").is_some() { text(body, "ou")?.into() } else { format!("ou_{team}") },
+        ou: if body.get("ou").is_some() { text(body, "ou")?.into() } else { let id = format!("ou_{team}"); if read_units(db).map_err(sql)?.contains_key(&id) { id } else { "ou_halden".into() } },
         cost_center: text(body, "cost_center")?.into(),
         approval_limit: body["approval_limit"].as_i64().unwrap_or_default(),
         profile: None,
@@ -207,6 +208,7 @@ fn change_user(db: &Db, cmd: &Command, actor: &Person) -> Result<NewEvent, Rejec
                 user.ou = text(body, "ou")?.into();
             } else if prior["team"] != user.team {
                 user.ou = format!("ou_{}", user.team);
+                if !read_units(db).map_err(sql)?.contains_key(&user.ou) { user.ou = "ou_halden".into(); }
             }
             validate_profile(db, &user, actor)?;
             if id == EXECUTIVE && user.team != "exec" {

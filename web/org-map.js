@@ -2,7 +2,10 @@
 import { el, face, icon } from "./ui.js";
 import { P, statusOf, unitPath } from "./platform.js";
 
-export const unitLabel = (id) => unitPath(id).slice(1).map((u) => u.name).join(" › ");
+export const unitLabel = (id) => {
+  const path = unitPath(id);
+  return (path.length > 1 ? path.slice(1) : path).map((u) => u.name).join(" › ");
+};
 export const memberships = (id) => P.groups.filter((g) => g.members.includes(id));
 const policies = [["mail_blocked", "Email blocked"], ["office_only", "Office only"]];
 

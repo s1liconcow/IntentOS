@@ -23,7 +23,7 @@ export const P = {
   nodes: [], store: null, objects: null, client: null, who: null,
   exchanges: [], transfers: [], bank: null,
   prompts: [], jobs: [], forge: [], board: [],
-  apps: [], records: [], cases: [], messages: [], orders: [], ledger: null, principals: [], groups: [], units: [], directorySessions: null, directoryAudit: null, projects: [], channels: [], routes: [], artifacts: [], rules: [], tickets: [], disk: null,
+  organization: null, calendars: [], apps: [], records: [], cases: [], messages: [], orders: [], ledger: null, principals: [], groups: [], units: [], directorySessions: null, directoryAudit: null, projects: [], channels: [], routes: [], artifacts: [], rules: [], tickets: [], disk: null,
   moving: { total: 0, got: 0, failed: null }, volume: { objects: 0, bytes: 0 },
   away: new Set(), hits: {}, chrome: null,
   slots: new Map(), commands: new Set(), objectsCount: 0, bytes: 0, problems: [],
@@ -266,19 +266,19 @@ export function health() {
 // ---------- reading
 
 const READS = {
-  [ORG]: { principals: "org.people", rules: "org.policies", chrome: "org.chrome", groups: "org.groups", units: "org.units", directorySessions: "org.sessions", directoryAudit: "org.audit" },
+  [ORG]: { organization: "org.organization", principals: "org.people", rules: "org.policies", chrome: "org.chrome", groups: "org.groups", units: "org.units", directorySessions: "org.sessions", directoryAudit: "org.audit" },
   [BOOKS]: { bank: "books.bank", transfers: "books.transfers", orders: "books.orders", ledger: "books.ledger" },
-  [DESK]: { exchanges: "desk.exchanges", prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", cases: "desk.cases", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", routes: "desk.routes", artifacts: "desk.artifacts" },
+  [DESK]: { calendars: "desk.calendars", exchanges: "desk.exchanges", prompts: "desk.prompts", jobs: "desk.jobs", forge: "desk.forge", board: "desk.board", apps: "desk.apps", records: "desk.records", cases: "desk.cases", messages: "desk.chat", projects: "desk.projects", channels: "desk.channels", routes: "desk.routes", artifacts: "desk.artifacts" },
   [TICKETS]: { tickets: "tickets.items", disk: "tickets.disk" },
 };
 /** The lists an event can change, so that a message doesn't cause six queries. */
 const TOUCHES = [[/^desk\.exchange_updated$/, ["exchanges", "messages"]], [/^desk\.exchange_/, ["exchanges"]], [/^books\.(bank_|transfer_)/, ["transfers","bank","ledger"]], [/^desk\.prompt_/, ["prompts"]], [/^desk\.job_/, ["jobs"]], [/^desk\.git_/, ["forge"]], [/^desk\.record_(released|moved|approved|edited)/, ["records", "cases", "board", "projects", "prompts"]], [/^desk\.message/, ["messages"]], [/^desk\.(resource|cap|project)/, ["projects", "records"]], [/^desk\.app/, ["apps"]], [/^desk\.(artifact|block)/, ["artifacts"]],
-  [/^desk\.channel/, ["channels", "routes"]], [/^desk\.work/, ["cases", "records"]], [/^desk\.record_(created|moved)/, ["records", "cases"]], [/^desk\.record/, ["records", "cases", "projects"]],
-  [/^org\.chrome_set$/, ["chrome"]], [/^org\.policy/, ["rules", "directoryAudit"]], [/^org\.unit_/, ["units", "principals", "directoryAudit"]],
-  [/^org\.person_ended$/, ["groups", "principals", "directorySessions", "directoryAudit"]],
-  [/^org\.group_/, ["groups", "principals", "directoryAudit"]], [/^org\.session_/, ["directorySessions", "directoryAudit"]], [/^org\./, ["principals", "directorySessions", "directoryAudit"]], [/^books\./, ["orders", "ledger"]], [/^legacy\./, ["tickets", "disk"]]];
+  [/^desk\.(calendar|meeting)_/, ["calendars"]], [/^desk\.channel/, ["channels", "routes"]], [/^desk\.work/, ["cases", "records"]], [/^desk\.record_(created|moved)/, ["records", "cases"]], [/^desk\.record/, ["records", "cases", "projects"]],
+  [/^org\.chrome_set$/, ["chrome"]], [/^org\.policy/, ["rules", "directoryAudit"]], [/^org\.unit_/, ["organization", "units", "principals", "directoryAudit"]],
+  [/^org\.person_ended$/, ["organization", "groups", "principals", "directorySessions", "directoryAudit"]],
+  [/^org\.group_/, ["groups", "principals", "directoryAudit"]], [/^org\.session_/, ["directorySessions", "directoryAudit"]], [/^org\./, ["organization", "principals", "directorySessions", "directoryAudit"]], [/^books\./, ["orders", "ledger"]], [/^legacy\./, ["tickets", "disk"]]];
 const stale = Object.fromEntries(CELLS.map((c) => [c, new Set()]));
-const single = new Set(["chrome", "ledger", "disk", "bank", "directorySessions", "directoryAudit"]);
+const single = new Set(["organization", "chrome", "ledger", "disk", "bank", "directorySessions", "directoryAudit"]);
 const READ = {
   principals: syncDirectory,
   apps: (a) => a.map(readApp), records: (a) => a.map((x) => ({ ...x, fields: JSON.parse(x.fields) })), channels: (a) => a.map((c) => ({ ...c, members: JSON.parse(c.members) })),
@@ -306,7 +306,7 @@ export function refresh(cell, some = false) {
       P[key] = READ[key]?.(r.answer) ?? r.answer;
     } else if (r.code === "denied" || r.code === "unauthenticated") P[key] = single.has(key) ? null : [];
     else {
-      if (r.code === "stale" && ["channels","messages","artifacts","exchanges","routes","chrome","directorySessions","directoryAudit"].includes(key))
+      if (r.code === "stale" && ["calendars","organization","channels","messages","artifacts","exchanges","routes","chrome","directorySessions","directoryAudit"].includes(key))
         P[key] = single.has(key) ? null : [];
       stale[cell].add(key);
       missed = true;
@@ -458,7 +458,7 @@ export async function logChanged() {
             if (e.envelope.type.startsWith("org.unit_")) {
               // A parent policy can invalidate a travel session. Drop cached data even if the directory is still loading.
               const path = unitPath(P.principals.find((p) => p.id === P.person)?.ou);
-              viewerChanged ||= !path.length || path.some((u) => u.id === e.payload?.unit);
+              viewerChanged ||= e.envelope.type === "org.unit_edited" && P.away.has(P.person) || !path.length || path.some((u) => u.id === e.payload?.unit);
             }
             viewerChanged ||= e.payload?.person === P.person && (e.envelope.type !== "org.group_member_added" || P.away.has(P.person));
             if (e.envelope.type === "org.group_updated") {
@@ -503,6 +503,7 @@ const SAID = {
   "org.person_suspended": (p, e) => `${by(e)} suspended ${nameOf(p.person)}`,
   "org.person_restored": (p, e) => `${by(e)} restored ${nameOf(p.person)}`,
   "org.person_security_changed": (p, e) => `${by(e)} changed ${nameOf(p.person)}’s security settings`,
+  "org.unit_edited": (p,e) => `${by(e)} updated the organization or an agent’s permissions`,
   "org.unit_security_changed": (p, e) => `${by(e)} changed the security policy for ${P.units.find((u) => u.id === p.unit)?.name ?? p.unit}`,
   "org.session_revoked": (p, e) => `${by(e)} revoked ${nameOf(p.person)}’s session`,
   "org.group_created": (p, e) => `${by(e)} created ${p.name}`,

@@ -4,6 +4,8 @@
 //! full design a passkey on an attested device vouches for each key.
 
 mod admin;
+mod organization;
+use organization::Organization;
 mod signature;
 #[cfg(test)]
 mod tests;
@@ -101,7 +103,11 @@ pub struct Agent {
     pub id: String,
     pub name: String,
     pub title: String,
+    /// Human custodian responsible for the enrolled session.
     pub owner: String,
+    /// A non-human mandate never inherits the custodian's personal access.
+    #[serde(default)]
+    pub represents: Option<String>,
     pub scope: Vec<String>,
     /// Changes it may make in one second.
     pub per_second: i64,
@@ -118,9 +124,9 @@ pub struct Org {
 
 impl Default for Org {
     fn default() -> Self {
-        let code = concat!(include_str!("org.sql"), include_str!("lib.rs"), include_str!("admin.rs"));
+        let code = concat!(include_str!("org.sql"), include_str!("lib.rs"), include_str!("admin.rs"), include_str!("organization.rs"));
         Org {
-            tables: ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit", "chrome_policy"]
+            tables: ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit", "chrome_policy", "delegation_scope"]
                 .map(String::from).into(),
             projector: content_digest(code.as_bytes()),
         }
@@ -186,6 +192,14 @@ impl Logic for Org {
         match cmd.name.as_str() {
             "org.found" | "org.upgrade_policy" => {
                 let mut events = vec![event("org.policy_published", "policy_live", cmd.body["policy"].clone())];
+                if cmd.name == "org.upgrade_policy" {
+                    for a in cmd.body["agents"].as_array().into_iter().flatten() {
+                        events.push(event("org.agent_revised",text(a,"id")?,a.clone()));
+                    }
+                    if db.query_row("SELECT EXISTS(SELECT 1 FROM chrome_policy)",[],|r|r.get::<_,bool>(0)).map_err(sql)? {
+                        return Ok(events);
+                    }
+                }
                 events.push(event("org.chrome_set", "chrome_policy", json!({
                     "version": 1, "sites": ["www.w3.org", "www.rfc-editor.org", "example.org", "www.debian.org", "www.kernel.org"]
                 })));
@@ -193,9 +207,13 @@ impl Logic for Org {
                     events.push(event("org.person_added", text(p, "id")?, p.clone()));
                 }
                 for a in cmd.body["agents"].as_array().into_iter().flatten() {
-                    events.push(event("org.agent_added", text(a, "id")?, a.clone()));
+                    if cmd.name == "org.found" { events.push(event("org.agent_added", text(a, "id")?, a.clone())); }
                 }
                 Ok(events)
+            }
+            "org.edit" => {
+                let org = Organization::read(db).map_err(|e|admin::rejected(e.to_string()))?;
+                Ok(vec![event("org.unit_edited","org_structure",org.edit(db,cmd)?)])
             }
             "org.seed_groups" => admin::seed_groups(db, &cmd.body),
             "org.set_chrome" => {
@@ -231,7 +249,7 @@ impl Logic for Org {
                 let kind = match cmd.name.as_str() {
                     "org.grant" if person_data["team"] == "pending" => {
                         person_data["team"] = json!("eng");
-                        person_data["ou"] = json!("ou_eng");
+                        person_data["ou"] = json!(if admin::read_units(db).map_err(sql)?.contains_key("ou_eng") { "ou_eng" } else { "ou_halden" });
                         person_data["title"] = json!("Platform engineer");
                         person_data["profile"] = json!("engineer");
                         "org.access_granted"
@@ -283,6 +301,7 @@ impl Logic for Org {
                 let units = admin::read_units(db).map_err(sql)?;
                 let mut stmt = db.prepare("SELECT attrs, state, kind FROM principal WHERE kind IN ('person', 'agent') ORDER BY principal_id").map_err(sql)?;
                 let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).map_err(sql)?;
+                let scopes = Organization::read(db).map_err(|e|admin::rejected(e.to_string()))?.scopes;
                 let mut people = Vec::new();
                 for row in rows {
                     let (attrs, state, kind) = row.map_err(sql)?;
@@ -297,12 +316,20 @@ impl Logic for Org {
                     } else {
                         serde_json::from_str(&attrs)
                     }.map_err(|e| admin::rejected(e.to_string()))?;
+                    if let Some(active) = person["id"].as_str().and_then(|id|scopes.get(id)) {
+                        person["scope"] = json!(active);
+                    }
                     person["state"] = json!(state);
                     people.push(person);
                 }
                 Ok(json!(people).to_string())
             }
             "org.groups" => Ok(json!(admin::read_groups(db).map_err(sql)?.into_values().collect::<Vec<_>>()).to_string()),
+            "org.organization" => {
+                let mut out = json!(Organization::read(db).map_err(|e|admin::rejected(e.to_string()))?);
+                out["restrictable"] = json!(organization::RESTRICTABLE);
+                Ok(out.to_string())
+            }
             "org.units" => Ok(json!(admin::read_units(db).map_err(sql)?.into_values().collect::<Vec<_>>()).to_string()),
             "org.sessions" => {
                 let mut stmt = db.prepare(
@@ -342,6 +369,13 @@ impl Logic for Org {
         let p: Value = serde_json::from_str(&e.payload).map_err(|e| e.to_string())?;
         let s = |k: &str| p[k].as_str();
         let done = match e.kind.as_str() {
+            "org.unit_edited" => {
+                Organization::apply(db,&e.payload)?;
+                Ok(1)
+            }
+            "org.agent_revised" => db.execute(
+                "UPDATE principal SET name=?,attrs=? WHERE principal_id=? AND kind='agent' AND owner_id=?",
+                params![s("name"),e.payload,s("id"),s("owner")]),
             "org.policy_published" => {
                 db.execute("INSERT INTO policy_version VALUES (?, ?, ?)", params![p["version"].as_i64(), s("schema"), s("live")])
             }
@@ -433,14 +467,15 @@ pub struct Directory {
     /// Setup only provisions channels for groups it actually created.
     pub sample_groups: BTreeSet<String>,
     pub units: BTreeMap<String, Unit>,
+    pub organization: Organization,
     pub sessions: BTreeMap<String, SessionKey>, // live ones only
     pub engine: Engine,
 }
 
 impl Directory {
-    /// The person an agent acts for. None for anyone who isn't an agent.
+    /// The human, team or service an agent acts for. None for anyone who isn't an agent.
     pub fn acts_for(&self, id: &str) -> Option<&str> {
-        self.agents.get(id).map(|(a, _)| a.owner.as_str())
+        self.agents.get(id).map(|(a, _)| a.represents.as_deref().unwrap_or(&a.owner))
     }
     pub fn active(&self, person: &str) -> bool {
         self.people.iter().any(|(p, active)| *active && p.id == person)
@@ -472,11 +507,13 @@ impl Directory {
         for (attrs, active) in rows {
             people.push((Person::read(&attrs).context("person")?, active));
         }
+        let organization = Organization::read(db)?;
         let mut agents = BTreeMap::new();
         let mut stmt = db.prepare("SELECT attrs, state = 'active' FROM principal WHERE kind = 'agent'")?;
         for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))? {
             let (attrs, active) = row?;
-            let a: Agent = serde_json::from_str(&attrs).context("agent")?;
+            let mut a: Agent = serde_json::from_str(&attrs).context("agent")?;
+            if let Some(scope) = organization.scopes.get(&a.id) { a.scope.retain(|act|scope.contains(act)); }
             agents.insert(a.id.clone(), (a, active));
         }
         let mut stmt = db.prepare("SELECT session_id, person_id, public_key, verified_at, expires_at, place FROM session WHERE ended_at IS NULL")?;
@@ -527,6 +564,6 @@ impl Directory {
             entities.push(json!({ "uid": stack_policy::principal(&a.id), "attrs": { "owner": owner, "per_second": a.per_second, "assists": a.assists }, "parents": [] }));
         }
         let engine = Engine::load(version, &schema, &live, Value::Array(entities))?;
-        Ok(Some(Directory { people, agents, groups, sample_groups, units, sessions, engine }))
+        Ok(Some(Directory { people, agents, groups, sample_groups, units, organization, sessions, engine }))
     }
 }

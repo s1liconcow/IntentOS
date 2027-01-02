@@ -1,3 +1,4 @@
+import { organization, agents } from "./organization.js";
 // The rules as a map: who they're about, what each says, and the actions it covers. All of it comes from the
 // policy text the nodes are enforcing, which anyone may read.
 import { draw, el, face, icon, money, nameOf, svg } from "./ui.js";
@@ -15,6 +16,11 @@ const TEAM = { eng: "Engineering", exec: "Chief executive", finance: "Finance", 
 const WHO = { any: "Everyone", Person: "People", Agent: "Agents", Service: "Setup", ...TEAM };
 const whoOf = (r) => [r.principal ?? "any", ...r.teams];
 const state = { tab: "map", kind: null, focus: { type: "action", id: "approve_record" }, rule: "record.approve" };
+
+export function openOrganization() {
+  state.tab = "organization";
+  return openRules();
+}
 
 export function openChromePolicy() {
   state.tab = "chrome";
@@ -35,7 +41,12 @@ function make(w) {
   return { body: el("div", { className: "body rules" }, tabs, box), update() {
     receiptOf(w);
     const again = () => w.update();
-    draw(tabs, [state.tab], () => [["map", "Map"], ["scopes", "Groups & OUs"], ["limits", "Limits"], ["chrome", "Chrome"]].map(([id, name]) => el("button", { type: "button", className: "tab", data: { key: id }, aria: { role: "tab", selected: String(id === state.tab) }, onclick: () => { state.tab = id; again(); } }, name)));
+    draw(tabs, [state.tab], () => [["organization", "Organization"], ["agents", "Agents"], ["map", "Map"], ["scopes", "Groups & OUs"], ["limits", "Limits"], ["chrome", "Chrome"]].map(([id, name]) => el("button", { type: "button", className: "tab", data: { key: id }, aria: { role: "tab", selected: String(id === state.tab) }, onclick: () => { state.tab = id; box.scrollTop = 0; again(); } }, name)));
+    if (state.tab === "organization" || state.tab === "agents") {
+      return draw(box, [state, P.organization, P.principals, P.viewer, P.person, P.away.has(P.person)], () =>
+        P.organization && P.principals.length ? (state.tab === "agents" ? agents : organization)(state, again) :
+          el("p", { className:"empty" }, health()));
+    }
     if (state.tab === "scopes") return draw(box, ["scopes", state.scope, P.viewer, P.groups, P.units, P.principals, P.directorySessions], () => scopes(again));
     if (state.tab === "chrome") return draw(box, ["chrome", chromeKey()], () => chromePolicy(w));
     if (state.tab === "limits") return draw(box, ["limits", P.rules.length, P.principals, P.accepted, P.person, P.away.size, P.hits], () => limits(again));

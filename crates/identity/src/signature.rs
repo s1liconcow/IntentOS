@@ -108,7 +108,7 @@ mod tests {
         let engine = Engine::load(1, "entity Person;", "", serde_json::json!([])).unwrap();
         let org = Directory {
             people: vec![], agents: Default::default(), groups: Default::default(), sample_groups: Default::default(),
-            units: Default::default(), sessions: [("ses_1".to_string(), session)].into(), engine,
+            units: Default::default(), organization: Default::default(), sessions: [("ses_1".to_string(), session)].into(), engine,
         };
         let (now, body) = (1_800_000_000_000_000i64, br#"{"name":"x"}"#);
         let digest = content_digest(body);

@@ -10,12 +10,12 @@ import { draw, el, face, icon, nameOf } from "./ui.js";
 
 /** `lead` is what opens the first time someone goes there. `own` are apps that aren't thin apps. */
 export const SPACES = [
-  { id: "exec", floor: 52, name: "Executive", lead: "building", channel: "chan_leadership" },
-  { id: "finance", floor: 47, name: "Finance", lead: "app_match", channel: "chan_finance" },
-  { id: "sales", floor: 45, name: "Sales", lead: "app_quote", channel: "chan_sales" },
-  { id: "people", floor: 41, name: "People", lead: "app_planner", channel: "chan_people" },
-  { id: "marketing", floor: 38, name: "Marketing", lead: "app_copy", channel: "chan_marketing" },
-  { id: "platform", floor: 34, name: "Engineering", lead: "app_hunt", channel: "chan_engineering" },
+  { id: "exec", elevation: 52, name: "Executive", lead: "building", channel: "chan_leadership" },
+  { id: "finance", elevation: 47, name: "Finance", lead: "app_match", channel: "chan_finance" },
+  { id: "sales", elevation: 45, name: "Sales", lead: "app_quote", channel: "chan_sales" },
+  { id: "people", elevation: 41, name: "People", lead: "app_planner", channel: "chan_people" },
+  { id: "marketing", elevation: 38, name: "Marketing", lead: "app_copy", channel: "chan_marketing" },
+  { id: "platform", elevation: 34, name: "Engineering", lead: "app_hunt", channel: "chan_engineering" },
 ];
 export const spaceNow = () => SPACES.find((s) => s.id === room.at);
 /** The floor an app is on. One that doesn't say is on the executive floor. */
@@ -51,7 +51,7 @@ export const openBuilding = () => openWindow("building", { title: "Across the bu
           todo.length > 0 && el("button", { type: "button", className: "primary", disabled: todo.length === busy.length, data: { key: "all" }, onclick: () => todo.forEach(({ r }) => handOver(r, kindOf(r).engine)) }, icon("spark", 16), busy.length ? `${busy.length} being worked on` : "Hand everything to the agents")),
         ...SPACES.slice(1).map((s) => {
           const mine = cases.filter(({ r }) => spaceOf(appOf(r.app).live) === s.id), head = PEOPLE.filter((p) => p.cost_center === s.id).sort((a, b) => b.approval_limit - a.approval_limit)[0];
-          return el("section", {}, el("header", {}, el("button", { type: "button", className: "storey", data: { key: `go-${s.id}` }, onclick: () => visit(s.id) }, el("b", {}, String(s.floor)), el("span", {}, s.name)), el("span", { className: "soft" }, `${head.name} and ${nameOf(SPECIALISTS[s.id].id)}`)),
+          return el("section", {}, el("header", {}, el("button", { type: "button", className: "storey", data: { key: `go-${s.id}` }, onclick: () => visit(s.id) }, el("span", {}, s.name)), el("span", { className: "soft" }, `${head.name} and ${nameOf(SPECIALISTS[s.id].id)}`)),
             el("ul", {}, ...mine.map(({ c, r }) => {
               const m = appOf(r.app).live, kind = kindOf(r), done = !waitsOn(r);
               return el("li", {}, el("button", { type: "button", className: "line", data: { key: `case-${r.id}` }, onclick: () => { choose(r.app, r.id); openApp(r.app); } }, el("span", { className: "glyph", style: { "--app": m.accent } }, icon(m.icon, 20)), el("span", {}, el("b", {}, r.title), el("small", {}, `${m.name}. ${c.steps[0].said.replace(/\b(person|agent)_\w+/g, nameOf)}`))),

@@ -125,7 +125,7 @@ fn main() -> Result<()> {
             whole => vec![whole],
         };
         let mut fill: Vec<_> = parts.into_iter().enumerate()
-            .map(|(i, part)| setup(if i == 0 { FILL_DESK.into() } else { format!("{FILL_DESK}{i}") }, "desk.import", part)).collect();
+            .map(|(i, part)| setup(if i == 0 { FILL_DESK.into() } else if part.get("calendars").is_some() { "cmd_defaultcalendars".into() } else { format!("{FILL_DESK}{i}") }, "desk.import", part)).collect();
         for group in &enroll.groups {
             let slug = group["slug"].as_str().context("sample group slug")?;
             let id = format!("group_{slug}");
@@ -152,10 +152,11 @@ fn main() -> Result<()> {
 
 fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
     let policy = json!({
-        "version": 2,
+        "version": 3,
         "schema": include_str!("../../../policy/schema.cedarschema"),
         "live": include_str!("../../../policy/live.cedar"),
     });
+    let upgraded_agents = enroll.agents.clone();
     let mut chores = vec![setup("cmd_foundorg".into(), "org.found", json!({ "policy": policy, "people": enroll.people, "agents": enroll.agents }))];
     if !enroll.groups.is_empty() {
         let groups: Vec<_> = enroll.groups.iter().map(|g| json!({
@@ -186,8 +187,8 @@ fn start_org(node: &Arc<Node>, enroll: &Enroll) -> Result<actor::Handle> {
             // Existing desks replay their original policy. Upgrade it once without re-enrolling anyone.
             if cell.has_run("cmd_foundorg") {
                 commands.remove(0);
-                if owner.directory().is_some_and(|d| d.engine.version == 1) {
-                    commands.insert(0, setup("cmd_upgradepolicy2".into(), "org.upgrade_policy", json!({ "policy": policy })));
+                if owner.directory().is_some_and(|d| d.engine.version < 3) {
+                    commands.insert(0, setup("cmd_upgradepolicy3".into(), "org.upgrade_policy", json!({ "policy": policy, "agents": upgraded_agents })));
                 }
             }
             commands

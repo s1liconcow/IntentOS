@@ -307,7 +307,7 @@ export async function simulate({ client, who }, progress = () => {}) {
   for (const [app, version] of [["app_rooms", 1], ["app_contracts", 2], ["app_incidents", 3]]) {
     await desk("sam", "publish_app", { app, version });
   }
-  const booking = { what: "Oriel kickoff", on: "2027-03-11", room: "Library, 40th", time: "Morning" };
+  const booking = { what: "Oriel kickoff", on: "2027-03-11", room: "Library", time: "Morning" };
   const room = await create("rooms", "booking", booking);
   await desk("ada", "create", { app: "app_rooms", kind: "booking", cost_center: "platform", amount: 0, fields: json(booking) }, "rejected");
   const marta = "marta@oriel.test";

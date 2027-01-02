@@ -68,6 +68,9 @@ fn ask(org: &Directory, who: &str, action: &str, resource: &Value, s: &Session) 
         }
     }
     let ask = |who: &str| {
+        if org.organization.blocked(who).contains(action) || (action == "start_call" && org.organization.blocked(who).contains("post_message")) {
+            return Ok(Answer { allow:false, because:vec!["org.restricted".into()] });
+        }
         org.engine.ask(who, action, resource, s).map_err(|e| Rejection::new("denied", format!("policy couldn't decide: {e}")))
     };
     let answer = ask(who)?;
@@ -75,6 +78,18 @@ fn ask(org: &Directory, who: &str, action: &str, resource: &Value, s: &Session) 
     // An agent needs three yeses: its own policies, its delegation, and the person it acts for (section 5.6).
     if !agent.scope.iter().any(|a| a == action) {
         return Ok(Answer { allow: false, because: vec!["agent.scope".into()] });
+    }
+    if let Some(identity) = &agent.represents {
+        // A named service only works in public channels. A team mandate may
+        // additionally use that team's channels and its own compute budget.
+        let team = identity.strip_prefix("team_");
+        let attrs = &resource["attrs"];
+        let ok = match resource["type"].as_str() {
+            Some("Channel") => attrs["open"] == true || team.is_some_and(|t| attrs["teams"].as_array().into_iter().flatten().any(|v|v["__entity"]["id"]==t)),
+            Some("Project") => team.is_some_and(|t|attrs["cost_center"]==t),
+            _ => matches!(action,"view_policy"|"view_app"),
+        };
+        return Ok(if ok { answer } else { Answer{allow:false,because:vec!["agent.scope".into()]} });
     }
     let person = ask(&agent.owner)?;
     Ok(if person.allow { answer } else { person })
@@ -445,7 +460,7 @@ pub fn query<L: Logic>(
     // A stale directory would filter out every channel as though the caller
     // had lost membership. Signal a retry so an empty list isn't cached.
     if s.policy_age > 5 && matches!(name,
-        "org.sessions" | "org.audit" | "desk.routes" | "desk.channels" | "desk.chat" | "desk.artifacts" | "desk.exchanges"
+        "org.sessions" | "org.audit" | "org.organization" | "desk.calendars" | "desk.routes" | "desk.channels" | "desk.chat" | "desk.artifacts" | "desk.exchanges"
     ) {
         return Err(Rejection::new("stale", "this node needs a current directory"));
     }

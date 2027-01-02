@@ -107,14 +107,14 @@ export async function arrange(id, stage, owner, { to } = {}) {
   return false;
 }
 
-// ---------- Atlas and forge-07: change the draft, in the thread they were asked in
+// ---------- Atlas and App builder: change the draft, in the thread they were asked in
 
 async function atlas(text, thread) {
   const a = agentFor("agent_atlas");
   if (!a) return;
   const say = (words, as = a) => speak(as, REQUESTS, words, { thread }), change = parse(text);
   if (change) {
-    if (!appOf(APP)) return say("There's no draft to change yet. Give forge-07 a moment.");
+    if (!appOf(APP)) return say("There's no draft to change yet. Give App builder a moment.");
     const m = latest(), done = change(m);
     if (done.no) return say(done.no);
     const forge = agentFor("agent_forge07"), version = appOf(APP).draft_version + 1, stuck = await charge(forge, 640_000, { project: "proj_kits" });

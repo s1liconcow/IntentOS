@@ -1,6 +1,6 @@
 # The intentos desk
 
-A company's desktop in a browser tab. Agents write its apps as short descriptions, and every app sits on the same identity, data and policy. Each department has a floor of its own, with apps that do its real work: agents decide what to try, fixed calculations written in Rust check it, and a person signs it off. Two Linux nodes and an object store run in the page, and you can break them while it works. One of the apps is an unchanged program from 2014, held to the same rules. It follows sections 5.8, 5.10 and 9.1 of a design spec, SPEC.md, that is kept outside this repository. The [hosted demo](https://intentos.challoner.dev) may run a different version.
+A company's desktop in a browser tab. Agents write its apps as short descriptions, and every app sits on the same identity, data and policy. Each department has a workspace of its own, with apps that do its real work: agents decide what to try, fixed calculations written in Rust check it, and a person signs it off. Two Linux nodes and an object store run in the page, and you can break them while it works. One of the apps is an unchanged program from 2014, held to the same rules. It follows sections 5.8, 5.10 and 9.1 of a design spec, SPEC.md, that is kept outside this repository. The [hosted demo](https://intentos.challoner.dev) may run a different version.
 
 ## Run it
 
@@ -8,9 +8,38 @@ You need Chrome or Edge 137, Firefox 153 or Safari 27, or later. This version wa
 
 For a built zip, run `python3 -m http.server 8787 --bind 127.0.0.1` in the unzipped folder, then open <http://localhost:8787>.
 
-To build from source, run `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists what it needs. The build splits large runtime files into parts of at most 3,000,000 bytes so each base64 upload fits within a 4 MiB connector request. Keep `asset-parts.json` and the numbered files together. The browser reassembles them in order before decompression or WebAssembly compilation.
+To build from source, run `./build.sh`, then `node serve.mjs`. The top of `build.sh` lists what it needs. Install the matching bindings generator with `cargo install wasm-bindgen-cli --version 0.2.131 --locked --bin wasm-bindgen`. The build splits large runtime files into parts of at most 3,000,000 bytes so each base64 upload fits within a 4 MiB connector request. Keep `asset-parts.json` and the numbered files together. The browser reassembles them in order before decompression or WebAssembly compilation.
 
 The company is initialized with the current Cedar policy and agent scopes. This build reuses `intentos-desk-8`. On upgrade, existing users get a default organizational unit based on their department. Setup adds missing sample groups once and skips any group ID that is already in use. It leaves v7 and earlier IndexedDB stores in place.
+
+## Workspaces
+
+Use the top bar to switch between Executive, Finance, Sales, People, Marketing, Engineering, Calendar and Policy. Chat, the person you are acting as and the company data are shared.
+
+In **Policy → Organization**, select a unit to add a child, move it to another parent, reorder or rename it, move members or block actions. Removing a unit promotes its members and child units to its parent. Restrictions apply down the tree to people and their delegated agents. Team roles and cost centers stay separate, so moving a person cannot grant them administrative rights. IT and Executive can edit from the office.
+
+In **Policy → Agents**, choose Human, Team or Service and open a permissions button to see or narrow that delegation. Every request needs an allowed action in the scope and a matching Cedar policy. Human delegates also require the person's access. The People team's chief of staff has its own team access, and the policy review service is limited to its assigned public work.
+
+In **Calendar**, choose a personal or shared calendar, or add one for a conversation. A calendar is visible to the people in that conversation. Agents with chat access cannot read calendars. Members can schedule events and organizers can edit or cancel them. Approved time off and room bookings also appear in the agenda.
+
+## Group video calls
+
+Choose **Start GVC** in Calendar, use the camera button in chat or add a call to an event. Both devices start off. Preview your camera, choose a microphone and check its level before joining. Use **Copy link** to invite others. Guests enter a display name and join without opening the desk.
+
+* Switch between Gallery and Speaker, pin a tile, enter full screen or minimize the call to keep using the desk. Use **Share screen** to present a browser tab, window or screen alongside your camera. The browser controls what can be captured. One person can present at a time.
+* Send messages in **Chat**, react or raise a hand. With focus in the call, Alt+A toggles the microphone, Alt+V toggles the camera and Alt+H toggles your hand.
+* The first person to join becomes host. In **People**, the host can enable a waiting room, admit or decline guests, lock entry, mute participants, stop a presentation, lower a hand, remove someone, transfer hosting or end the meeting for everyone. Each participant turns their own microphone back on. If the host leaves, another participant takes over.
+
+**Access and privacy.** Share links only with intended participants. Anyone with the link can join an open meeting. Display names are unverified. Locking and waiting room settings last for one meeting. Ending a meeting or canceling an event leaves its link reusable. The desk log stores invitations and scheduled events. The signaling service processes room membership, chat and control messages in memory. Chat reaches current participants only, with no history for new arrivals. Media travels between browsers over encrypted WebRTC, directly or via TURN. The server does not record it.
+
+### Running calls
+
+Run `cargo run -p meet` for the Rust site and WebSocket signaling server on localhost port 8787. Stop `node serve.mjs` first or choose a separate port with `cargo run -p meet -- 8788`. The Node server provides the managed browser gateway and the static meeting fallback. The Rust client runs in WebAssembly and calls browser media and WebRTC APIs through generated bindings. Each pair shares one connection with separate microphone, camera and presentation tracks. Rooms are capped at eight people because each browser sends a copy of its media to every other participant.
+
+* **Hosted desk** — The Pages site uses `intentos-meet` on `intentos.challoner.dev/gvc/*` for cross-browser signaling. Build with `./build.sh` and deploy the three modules in `dist/meeting` with `meeting-worker.js` as the entry point, a SQLite Durable Object class `Meeting` bound as `ROOMS`, and the route above. The JavaScript adapter sends socket commands to the same Rust room as the local server. It supplies Cloudflare STUN for direct connections. Restrictive networks may require TURN. Keep the Pages worker on `/wisp/` for managed Chromium.
+* **Local testing** — Open the link in another browser on the same machine. The server includes a loopback TURN service on TCP port 3478 with per-process credentials. This lets WebRTC work when a browser blocks direct UDP. Set `INTENTOS_TURN_PORT` to change the port.
+* **Different devices** — Use an HTTPS reverse proxy that preserves the original Host header and forwards the site, `/gvc/ping` and WebSocket upgrades under `/gvc/` to the same `meet` process. The built-in TURN service only supports localhost. For reliable connectivity across networks, set `INTENTOS_ICE_SERVERS` to a JSON array of browser RTCIceServer objects pointing to a reachable STUN/TURN service. This replaces the loopback relay. Use `[]` for direct connections only. Clients receive this configuration, so use limited credentials and keep provider secrets out of it. Keep the relay’s secret key on the server.
+* **Static hosting** — Run `python3 -m http.server 8787 --bind 127.0.0.1` inside `dist/web` or serve that directory over HTTPS. A SharedWorker runs the Rust room for tabs in the same browser profile and origin. This requires SharedWorker support and either direct WebRTC connectivity or a browser-readable `gvc/ice.json` with the same ICE array format.
 
 ## Run the company rehearsal
 
@@ -44,7 +73,7 @@ The transport simulates delivery to three approved contacts on `.test` domains. 
 ### Ship an app change
 
 1. Open **Forge → New branch** as Victoria. Review the sample Requests app and choose **Delegate commit and build**. Check the branch, code, worker and compute project before signing.
-2. Inspect Wren's commit in **Changes**. A repository belongs to an app owner. Each commit captures the current draft in `app.json` and the program in `build.rhai`. The program receives the draft as `app` and returns a manifest. It runs inside Desk's WebAssembly component with operation, recursion and allocation limits and no host or network access. Each build charges one compute second even if the script fails.
+2. Inspect the commit by Victoria’s assistant in **Changes**. A repository belongs to an app owner. Each commit captures the current draft in `app.json` and the program in `build.rhai`. The program receives the draft as `app` and returns a manifest. It runs inside Desk's WebAssembly component with operation, recursion and allocation limits and no host or network access. Each build charges one compute second even if the script fails.
 3. Switch to Sam. Inspect the diff and source, request changes or merge the current passing tip. The protected main branch accepts fast-forwards only. A merge creates a draft. Review it separately before publishing. Subsequent changes to that app go through Forge. Existing data and approval steps must stay compatible.
 4. Download a repository with **Download Git bundle**. Use `git clone app_requests.bundle requests` to inspect its history locally. The bundle includes open branches. Use **Issues** to track work and link a fix to a merged revision.
 
@@ -94,7 +123,7 @@ Real: the kernels, the Rust nodes, SQLite, Cedar, Wasmtime, a signing key for ev
 
 The engines are real. These are the nine calculations behind the departments' apps:
 
-| Floor | App | What the engine works out | What an agent or a person tries |
+| Workspace | App | What the engine works out | What an agent or a person tries |
 |---|---|---|---|
 | Engineering | Bug hunt | Runs any of 22 builds against the tests | Which build to run next, and a repair |
 | Engineering | Release watch | Whether a build fails more than the one it replaces | How much traffic to give it, and for how long |
@@ -138,7 +167,7 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 | `crates/noded/src/judge.rs` | Puts each request to policy. An agent needs its own rules, its scope and its person to agree. Also the dry run, and each item's history |
 | `crates/engines` | The nine calculations a thin app can pick by name. `cargo run --example try` works a case from the command line |
 | `web/manifests.js` | The thin apps |
-| `web/spaces.js` | The floors, and the window that shows every department's work |
+| `web/spaces.js` | The department workspaces and the window that shows every department's work |
 | `web/benches.js`, `web/crew.js` | What each engine's app looks like, and the agents that work its cases |
 | `web/thin.js` | Draws any thin app from its manifest |
 | `web/platform.js` | The page's one way to the nodes |
@@ -163,6 +192,10 @@ The service desk is real too: [Fossil](https://fossil-scm.org) 1.27's ticket des
 | `node tests/email.mjs && node tests/page.mjs "" directory mailchat inbound scopes` | Directory, policy inheritance, message routing, chat replies, private notes and export. Start the local server first |
 | `./build.sh native && RECEIPTS=/tmp/receipts.json node tests/cluster.mjs enterprise banking outside departments` | All 84 journeys and negative tests for signed handoffs, policy, privacy, stale bank attempts and department dependencies |
 | `node tests/page.mjs "" practice outside` | Rehearse in two browser kernels, verify the receipt download and test manual sign-off, delivery, payroll and bank reconciliation. Start `node serve.mjs` first |
+| `./build.sh native && node tests/cluster.mjs structure calendars` | OU editing, inherited restrictions, scope changes, private calendars and call invitations |
+| `node tests/page.mjs "" structure calendar workspaces` | Edit units and delegations, schedule a meeting, join from chat and use department tabs |
+| `node tests/meeting-worker.mjs` | Run the hosted WebSocket adapter against its compiled Rust room after `./build.sh` |
+| `node tests/calls.mjs` | Three Chromium clients with synthetic media. Start `cargo run -p meet` first. Repeat with `RESTART=1` to test ICE recovery and `STATIC=1` for same-profile tabs |
 | `node tests/upload.mjs` | Offline check of the two Pages manifests, missing asset upload and ordered runtime file assembly |
 | `cargo test` | Slot format, takeovers with lost requests, SQLite limits on apps, policies, signatures, and each engine on its sample case |
 | `cargo test` in `apps/books` and `apps/desk` | Posting examples, manifest validation, workflow reachability and sandbox limits |

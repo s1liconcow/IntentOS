@@ -165,7 +165,7 @@ export const DRAFTS = [
       name: "Room booking", tagline: "The good rooms, without the spreadsheet", icon: "door", accent: "#6da7d8", team: "people",
       kinds: [{
         id: "booking", name: "Booking", title: "what",
-        fields: [f("what", "What for", "text"), note("guests", "Participants"), f("room", "Room", "choice", { options: ["Harbor, 52nd", "Observatory, 51st", "Library, 40th"] }), f("on", "Day", "date"), f("time", "Time", "choice", { options: ["Morning", "Midday", "Afternoon"] })],
+        fields: [f("what", "What for", "text"), note("guests", "Participants"), f("room", "Room", "choice", { options: ["Harbor", "Observatory", "Library"] }), f("on", "Day", "date"), f("time", "Time", "choice", { options: ["Morning", "Midday", "Afternoon"] })],
         stages: ["Booked", "Cancelled"],
         steps: [step("Booked", "Cancelled", "Cancel")],
       }],

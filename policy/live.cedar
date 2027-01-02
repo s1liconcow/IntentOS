@@ -219,6 +219,10 @@ when { resource.severity == "Critical" && (principal == resource.reporter || (pr
 permit (principal is Agent, action == Action::"file_ticket", resource is Ticket)
 when { resource.reporter == principal.owner };
 
+@id("calendar.members") @kind("permission") @about("People can see calendars, schedule events and start group video calls in their channels")
+permit (principal is Person, action in [Action::"view_calendar", Action::"schedule", Action::"start_call"], resource is Channel)
+when { resource.open || principal in resource.teams || resource.people.contains(principal) };
+
 // Agents. The person an agent acts for has to be allowed too, and so does its delegation (section 5.6).
 
 @id("agent.work") @kind("agent") @about("An agent works on its person's records")
@@ -226,7 +230,7 @@ permit (principal is Agent, action in [Action::"view_record", Action::"create_re
 when { resource.owner == principal.owner };
 
 @id("agent.assists") @kind("agent") @about("Your own assistant sees what you see")
-permit (principal is Agent, action in [Action::"view_record", Action::"view_project"], resource)
+permit (principal is Agent, action in [Action::"view_record", Action::"view_project", Action::"view_po"], resource)
 when { principal.assists };
 
 @id("agent.draft") @kind("agent") @about("Agents can draft apps")
@@ -384,7 +388,7 @@ forbid (principal is Person, action, resource)
 when { context.place == "abroad" && principal has office_only && principal.office_only };
 
 @id("channel.current") @kind("place") @about("Chat, channel history and mail require a current directory")
-forbid (principal, action in [Action::"view_channel", Action::"view_exchange"], resource)
+forbid (principal, action in [Action::"view_channel", Action::"view_calendar", Action::"view_exchange"], resource)
 when { context.policy_age > 5 };
 
 @id("bank.feed") @kind("permission") @about("Only Finance and the chief executive see the bank statement")

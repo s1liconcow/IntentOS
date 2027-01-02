@@ -1,6 +1,6 @@
 # Critical user journeys
 
-Each role has a walkthrough, an observable outcome and a boundary to test. The names refer to the demo directory. Use the identity picker to switch participants. Take the lift to a department to see its apps. People and Deals are on the People and Sales floors. Agent tasks is on Executive. Forge is shared across floors. For Room booking, Contract tracker and Incident log, have Sam or Victoria review the draft in App store and publish it first. Starter kits arrives through the app request thread.
+Each role has a walkthrough, an observable outcome and a boundary to test. The names refer to the demo directory. Use the identity picker to switch participants. Choose a department in the top bar to see its apps. People and Deals are on the People and Sales workspaces. Agent tasks is on Executive. Forge is shared across workspaces. For Room booking, Contract tracker and Incident log, have Sam or Victoria review the draft in App store and publish it first. Starter kits arrives through the app request thread.
 
 The [enterprise rehearsal](docs/enterprise.md) covers 84 representative journeys, including the employee lifecycle across HR, identity and finance. In **Outside world → Journeys**, open the isolated company to run them and inspect the results. The same checks run in `enterprise` on the native cluster and `practice` in Chromium. The role guides below also cover alternate paths and refusals.
 

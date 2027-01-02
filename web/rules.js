@@ -1,12 +1,13 @@
 // What each rule says, in plain words. The words are the rules' own: a node sends them with the policy text.
 export const RULES = {};
 /** Rules the platform applies before any policy is asked. */
-const BUILT_IN = { "agent.scope": "That isn't among the things this agent was given to do" };
+const BUILT_IN = { "org.restricted": "An organizational unit blocks this action", "agent.scope": "That isn't among the things this agent was given to do" };
 export function learn(rules) { for (const r of rules) RULES[r.id] = r.about; Object.assign(RULES, BUILT_IN); }
 learn([]);
 
 export const KINDS = { permission: "Permission", spend: "Spending", rate: "Rate", place: "Place", agent: "Agents" };
 export const ACTIONS = {
+  view_calendar: "See a calendar", schedule: "Manage calendars and events", start_call: "Start a group call in chat",
   view_profile: "Review access history", grant_access: "Grant workplace access", promote_person: "Promote a colleague",
   view_exchange: "Read an exchange", exchange: "Open an exchange", receive_exchange: "Record a response", authorize_exchange: "Sign an operation",
   view_transfer: "Inspect a payment", view_bank: "Read the statement", pay_vendor: "Pay a vendor", prepare_transfer: "Prepare a payment",

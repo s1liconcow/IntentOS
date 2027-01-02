@@ -1,0 +1,16 @@
+[package]
+name = "meet"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+conference = { path = "../conference" }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+tower-http = { version = "0.7", features = ["fs"] }
+turn-server = { version = "4.1.5", default-features = false, features = ["tcp", "udp"] }
+getrandom = "0.4"
+serde.workspace = true
+serde_json.workspace = true

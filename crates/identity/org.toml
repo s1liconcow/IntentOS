@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "org"
-tables    = ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit", "chrome_policy"]
+tables    = ["principal", "session", "policy_version", "org_group", "group_member", "org_unit", "directory_audit", "chrome_policy", "delegation_scope"]
 linger_ms = 20
 
 [objects.person]
@@ -164,3 +164,12 @@ action = "view_directory_security"
 
 [queries."org.audit"]
 action = "view_directory_security"
+
+[queries."org.organization"]
+action = "view_people"
+
+[commands."org.edit"]
+action = "manage_directory"
+[commands."org.edit".body]
+version = { type = "integer", min = 1, max = 1_000_000 }
+change  = { type = "string", min = 2, max = 4000 }

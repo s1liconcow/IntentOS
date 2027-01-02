@@ -1,0 +1,15 @@
+[package]
+name = "conference"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+hosted = ["dep:wasm-bindgen"]
+
+[dependencies]
+wasm-bindgen = { version = "=0.2.131", optional = true }
+serde.workspace = true
+serde_json.workspace = true

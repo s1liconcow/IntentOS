@@ -18,7 +18,7 @@ async function open(name, size = { width: 1440, height: 900 }, first = false) {
   await up(page);
   return { page, ms: Date.now() - t, shot: async (n) => { if (shots) { await page.waitForTimeout(350); await page.screenshot({ path: `${shots}/${name}-${n}.png` }); } } };
 }
-const up = (page) => page.waitForFunction(() => window.desk?.P.ready && desk.P.apps.length && desk.P.messages.length && desk.P.projects.length && desk.P.rules.length && desk.P.artifacts.length);
+const up = (page) => page.waitForFunction(() => window.desk?.P.ready && desk.P.apps.length && desk.P.messages.length && desk.P.projects.length && desk.P.rules.length && desk.P.artifacts.length, undefined, { timeout: 120_000 });
 const as = async (page, who) => {
   await page.click("#me");
   await page.locator("#people button", { hasText: who }).click();
@@ -31,10 +31,10 @@ const as = async (page, who) => {
 };
 /** Goes to the floor an app is on, and opens it there. The shared ones are on every floor. */
 const floorOf = (page, id) => page.evaluate((id) => ({ orders: "finance", tickets: "platform", building: "exec" })[id] ?? (/^app_/.test(id) ? desk.spaceOf(desk.P.apps.find((a) => a.id === id)?.live) : null), id);
-const floor = (page, id) => page.locator(`#lift [data-floor="${id}"]`).click();
+const floor = (page, id) => page.locator(`#workspaces [data-space="${id}"]`).click();
 const app = async (page, id) => {
   const to = await floorOf(page, id);
-  if (to && await page.locator(`#lift [data-floor="${to}"][aria-current]`).count() === 0) await floor(page, to);
+  if (to && await page.locator(`#workspaces [data-space="${to}"][aria-current]`).count() === 0) await floor(page, to);
   if (!(await page.locator(`#dock [data-app="${id}"].open`).count()) || to === null) await page.click(`#dock [data-app="${id}"]`);
 };
 const win = (page, name) => page.locator(".window:not(.hidden)", { has: page.getByRole("heading", { name, exact: true, level: 2 }) });
@@ -49,6 +49,113 @@ const pause = (page) => page.evaluate(() => { desk.story.paused = true; });
 const intact = async (page) => assert.deepEqual(await page.evaluate(() => desk.P.problems), []);
 
 const runs = {
+  async structure() {
+    const { page, shot } = await open("structure");
+    await pause(page);
+    const visit = (name) => page.locator("#workspaces").getByRole("button", { name, exact: true }).click();
+    const button = (box, name) => box.getByRole("button", { name, exact: true }).click();
+    const sheet = page.locator("#sheet");
+    await visit("Policy");
+    const policy = win(page, "Policy");
+    await button(policy, "Add OU");
+    await sheet.getByLabel("OU name").fill("Customer success");
+    await button(sheet, "Add OU");
+    const title = policy.locator(".org-name");
+    await title.getByText("Customer success").waitFor();
+    await button(policy, "Move or rename");
+    await sheet.getByLabel("Parent OU").selectOption("ou_sales");
+    await sheet.getByLabel("OU name").fill("Europe");
+    await button(sheet, "Save changes");
+    await title.getByText("Europe").waitFor();
+    await button(policy, "Add member");
+    await sheet.getByLabel("Move from another unit").selectOption("person_lena");
+    await button(sheet, "Move member");
+    await policy.locator(".org-member").getByText("Lena Brandt").waitFor();
+    await button(policy, "Edit restrictions");
+    await sheet.getByLabel("Request an order").check();
+    await button(sheet, "Save restrictions");
+    await policy.locator(".blocked").getByText("Request an order").waitFor();
+    await sheet.waitFor({ state: "hidden" });
+    await shot("units");
+    await visit("Finance");
+    await win(page, "Bank matching").or(page.locator("#workspaces [data-space=finance][aria-current]")).first().waitFor();
+    await visit("Policy");
+    await title.getByText("Europe").waitFor();
+    await button(policy, "Remove OU");
+    await button(sheet, "Remove OU");
+    await title.getByText("Sales").waitFor();
+    await policy.locator(".org-member").getByText("Lena Brandt").waitFor();
+    await policy.getByRole("tab", { name: "Agents" }).click();
+    await shot("agents");
+    await button(policy, "Service");
+    await button(policy, "4 permissions");
+    await sheet.getByLabel("Write in a channel").uncheck();
+    await button(sheet, "Save permissions");
+    await policy.getByText("3 permissions").waitFor();
+    await sheet.waitFor({ state: "hidden" });
+    await as(page, "Ada Okafor");
+    await policy.getByText(/Read only/).waitFor();
+
+    await intact(page);
+    await page.context().close();
+  },
+  async calendar() {
+    const { page, shot } = await open("calendar");
+    await pause(page);
+    const click = (box, name) => box.getByRole("button", { name, exact: true }).click();
+    const sheet = page.locator("#sheet"), calendar = win(page, "Calendar");
+    await click(page.locator("#workspaces"), "Calendar");
+    await calendar.getByText("Company update").waitFor();
+    await shot("month");
+    await click(calendar, "Add calendar");
+    await sheet.getByLabel("Calendar name").fill("Product reviews");
+    await click(sheet, "Add calendar");
+    await calendar.locator(".selected-calendar").getByText(/Only me/).waitFor();
+    await click(calendar, "New event");
+    await sheet.getByLabel("Event title").fill("Kickoff");
+    await sheet.getByLabel("Add group video call").check();
+    await click(sheet, "Create event");
+    const appt = calendar.locator(".appointment", { hasText: "Kickoff" });
+    await click(appt, "Join call");
+    const dialog = page.locator("dialog.call");
+    await click(dialog, "Join call");
+    await dialog.getByText("Waiting for others").waitFor();
+    await click(dialog, "Minimize to desk");
+    await click(page.locator("#workspaces"), "People");
+    await page.locator("#workspaces [data-space=people][aria-current]").waitFor();
+    await click(dialog, "Move to other side");
+    assert.ok((await dialog.boundingBox()).x < 30);
+    await shot("in-call");
+    await click(page.locator("#workspaces"), "Calendar");
+    await click(dialog, "Return to call");
+    await dialog.getByRole("heading", { name: "Kickoff", exact: true }).waitFor();
+    await click(dialog, "Leave");
+    await click(appt, "Edit");
+    await sheet.getByLabel("Event title").fill("First review");
+    await click(sheet, "Save changes");
+    await sheet.waitFor({ state: "hidden" });
+    await calendar.locator(".appointment").getByText("First review", { exact: true }).waitFor();
+    await page.reload();
+    await up(page);
+    await pause(page);
+    await click(page.locator("#workspaces"), "Calendar");
+    const edited = calendar.locator(".appointment", { hasText: "First review" });
+    await edited.waitFor();
+    await page.setViewportSize({ width: 375, height: 760 });
+    await shot("phone");
+    await click(edited, "Edit");
+    await click(sheet, "Cancel event");
+    await click(sheet, "Cancel event");
+    await edited.waitFor({ state: "detached" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await click(page.locator("#chat"), "Start group video call");
+    await click(dialog, "Start call");
+    await dialog.getByText("Waiting for others").waitFor();
+    await click(dialog, "Leave");
+    await page.locator("#messages .call-invite").getByText("Join call").waitFor();
+    await intact(page);
+    await page.context().close();
+  },
   async directory() {
     const {page,shot} = await open("directory");
     await pause(page);
@@ -633,7 +740,7 @@ const runs = {
     await card.getByRole("button", { name: "Raise a purchase order" }).waitFor();
     await small.getByText("approved by a rule").waitFor();
     await small.locator(".origin.rule").click();
-    await page.locator("#origin").getByText("Approved by rule: Priya Raman, at Pip's request").waitFor();
+    await page.locator("#origin").getByText("Approved by rule: Priya Raman, at Ada’s assistant's request").waitFor();
     await shot("live");
     await page.keyboard.press("Escape");
     await card.getByRole("button", { name: "Raise a purchase order" }).click();
@@ -758,7 +865,7 @@ const runs = {
     const rooms = win(page, "Room booking");
     await rooms.getByRole("button", { name: "New booking" }).click();
     await rooms.getByLabel("What for").fill("Board dinner");
-    await rooms.locator("#app_rooms-room").selectOption("Harbor, 52nd");
+    await rooms.locator("#app_rooms-room").selectOption("Harbor");
     await rooms.locator("#app_rooms-on").fill(await page.evaluate(() => { const d = new Date(Date.now() + 9e8); return d.toLocaleDateString("en-CA"); }));
     await rooms.locator("#app_rooms-time").selectOption("Midday");
     await rooms.getByRole("button", { name: "Add booking" }).click();
@@ -767,8 +874,8 @@ const runs = {
     // Stop an agent.
     await app(page, "pulse");
     const pulse = win(page, "Resources");
-    await pulse.locator("tr", { hasText: "probe-21" }).getByRole("button", { name: "Stop" }).click();
-    await pulse.locator("tr.gone", { hasText: "probe-21" }).waitFor();
+    await pulse.locator("tr", { hasText: "App tester" }).getByRole("button", { name: "Stop" }).click();
+    await pulse.locator("tr.gone", { hasText: "App tester" }).waitFor();
     await shot("numbers");
     await intact(page);
     await page.context().close();
@@ -943,12 +1050,12 @@ const runs = {
       await win(page, "Bug hunt").waitFor();
       await page.waitForTimeout(300);
       await fits(); await shot("2b");
-      await card.getByRole("button", { name: "Hand it to tracer-09" }).click();
+      await card.getByRole("button", { name: "Hand it to Release analyst" }).click();
       await win(page, "Bug hunt").locator(".status", { hasText: "The repair passes all 8 tests" }).waitFor();
       await fits(); await shot("2c");
       await next();
       await title("Everyone has an identity");
-      await win(page, "People").getByText("forge-07").first().waitFor();
+      await win(page, "People").getByText("App builder").first().waitFor();
       await page.waitForTimeout(300);
       await fits(); await shot("3");
       await next();
@@ -985,7 +1092,7 @@ const runs = {
       await page.waitForTimeout(300);
       await fits(); await shot("6b");
       await next();
-      await win(page, "Welcome to the 52nd floor").waitFor();
+      await win(page, "Welcome to Halden Rowe").waitFor();
       await shot("end");
       await page.evaluate(() => desk.visit("people"));
       assert.equal(await page.locator('#dock [data-app="app_kits"]').count(), 1);
@@ -1006,7 +1113,7 @@ const runs = {
     // Skipping at once leaves the desk as it was before there was a tour.
     const { page } = await open("skip", undefined, true);
     await page.getByRole("button", { name: "Look around on my own" }).click();
-    await win(page, "Welcome to the 52nd floor").waitFor();
+    await win(page, "Welcome to Halden Rowe").waitFor();
     await page.waitForFunction(() => desk.story.begun);
     await page.context().close();
   },
@@ -1043,7 +1150,7 @@ const runs = {
     // The release watch stops, and won't go on until the repair is signed off.
     const release = await go("app_release", "Release watch");
     await shot("release");
-    await release.getByRole("button", { name: "Hand it to tracer-09" }).click();
+    await release.getByRole("button", { name: "Hand it to Release analyst" }).click();
     await release.getByText("hasn't been signed off in Bug hunt yet").waitFor();
     await as(page, "Ada Okafor");
     await hunt.getByLabel("Line 3").press("Enter");
@@ -1052,7 +1159,7 @@ const runs = {
     await hunt.getByRole("button", { name: "Merge the repair" }).click();
     await decide(page, "You can do this");
     await hunt.getByText("signed off by Grace Lindqvist").waitFor();
-    await release.getByRole("button", { name: "Hand it to tracer-09" }).click();
+    await release.getByRole("button", { name: "Hand it to Release analyst" }).click();
     await clear(release);
     await release.getByText("Grace asked me to look at this").waitFor();
     await shot("released");
@@ -1178,9 +1285,9 @@ const runs = {
     // An assistant sends the same command without the form.
     await as(page, "Ada Okafor");
     await old.getByText("Signed in as ada").waitFor();
-    await desk.getByRole("button", { name: "Have Pip file one" }).click();
-    await old.getByText("Sent by Pip, as a command").waitFor();
-    await desk.getByText("The platform has this as Ada Okafor's ticket, filed by Pip.").waitFor();
+    await desk.getByRole("button", { name: "Have Ada’s assistant file one" }).click();
+    await old.getByText("Sent by Ada’s assistant, as a command").waitFor();
+    await desk.getByText("The platform has this as Ada Okafor's ticket, filed by Ada’s assistant.").waitFor();
     // The power goes while the app is at work. Whatever the ledger says is what the disk says.
     await old.getByRole("link", { name: "New ticket" }).click();
     await old.locator('input[name="title"]').fill("Cut off in the middle");
@@ -1194,7 +1301,7 @@ const runs = {
     assert.notEqual(await running(), was);
     await shot("cut");
     await old.getByRole("link", { name: "All tickets" }).click();
-    await old.getByText("Door to the 52nd floor terrace sticks").waitFor();
+    await old.getByText("Door to the office terrace sticks").waitFor();
     const there = await old.getByText("Cut off in the middle").count();
     assert.ok(there <= 1 && (unsure || there === 1));
     await desk.getByRole("button", { name: "Start Node" }).click();

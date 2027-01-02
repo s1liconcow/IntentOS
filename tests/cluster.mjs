@@ -258,6 +258,89 @@ const scenarios = {
     await c.agree();
   },
 
+  async structure(c) {
+    const read = async () => (await c.client.query(c.who.sam, "org", "org.organization")).answer;
+    let org = await read();
+    const edit = (change, as = "victoria", version = org.version) =>
+      c.client.command(c.who[as], "org", "org.edit", { version, change: JSON.stringify(change) });
+    const doEdit = async (change) => {
+      const r = await edit(change);
+      assert.ok(r.ok, JSON.stringify(r));
+      org = await read();
+      return `ou_${r.id.slice(4)}`;
+    };
+    const add = { op: "add", parent: "ou_eng", name: "Search" };
+    assert.equal((await edit(add, "ada")).code, "denied");
+    const unit = await doEdit(add);
+    assert.equal((await edit(add)).code, "invalid");
+    assert.equal((await edit({ op: "move", unit: "ou_eng", parent: unit, name: "Engineering" })).code, "invalid");
+    assert.equal((await edit({ op: "remove", unit: "ou_halden" })).code, "invalid");
+    assert.equal((await edit(add, "sam", 1)).code, "rejected");
+    await doEdit({ op: "assign", person: "person_ada", unit });
+    await doEdit({ op: "restrict", unit: "ou_eng", blocked: ["request_po", "post_message"] });
+    assert.deepEqual((await c.order("ada")).detail.because, ["org.restricted"]);
+    const say = (who) => c.client.command(c.who[who], "desk/us", "desk.post", { channel: "chan_everyone", text: "test" });
+    assert.deepEqual((await say("pip")).detail.because, ["org.restricted"]);
+    const move = { op: "move", unit, parent: "ou_halden", name: "Product" };
+    assert.equal((await edit({ ...move, before: unit })).code, "invalid");
+    await doEdit({ ...move, before: "ou_exec" });
+    assert.equal(org.units[org.units.findIndex(u=>u.id==="ou_exec")-1].id,unit);
+    assert.ok((await c.order("ada")).ok);
+    const child = await doEdit({ op: "add", parent: unit, name: "Design" });
+    await doEdit({ op: "remove", unit });
+    assert.equal(org.members.person_ada, "ou_halden");
+    assert.equal(org.units.find((u) => u.id === child).parent, "ou_halden");
+    const scope = { op: "scope", agent: "agent_warden03", actions: ["view_channel"] };
+    assert.equal((await edit({ ...scope, actions: ["approve_po"] })).code, "invalid");
+    await doEdit(scope);
+    const people = (await c.client.query(c.who.sam, "org", "org.people")).answer;
+    assert.deepEqual(people.find((a) => a.id === scope.agent).scope, scope.actions);
+    assert.deepEqual((await say("warden03")).detail.because, ["agent.scope"]);
+    await doEdit({ ...scope, actions: ["view_channel", "post_message"] });
+    assert.ok((await say("warden03")).ok);
+    const orders = async (as) => (await c.client.query(c.who[as], "books/us", "books.orders")).answer.map((r) => r.id);
+    assert.ok((await orders("ada")).length);
+    assert.deepEqual(await orders("pip"), await orders("ada"));
+    await doEdit({ op: "scope", agent: "agent_pip", actions: ["view_channel"] });
+    assert.deepEqual(await orders("pip"), []);
+    await c.agree();
+  },
+  async calendars(c) {
+    const run = (who, name, body) => c.client.command(c.who[who], "desk/us", "desk." + name, body);
+    const list = async (who) => {
+      const result = await c.client.query(c.who[who], "desk/us", "desk.calendars");
+      assert.ok(result.ok, JSON.stringify(result));
+      return result.answer;
+    };
+    // Reading an assistant chat does not grant access to personal calendars.
+    assert.deepEqual(await list("juno"), []);
+    assert.deepEqual(await list("warden03"), []);
+    const created = await run("mei", "add_calendar", { channel: "chan_finance", name: "Close" });
+    assert.ok(created.ok, JSON.stringify(created));
+    const calendar = "cal_" + created.id.slice(4);
+    const find = async (who) => (await list(who)).find((x) => x.id === calendar);
+    assert.ok(!await find("ada"));
+    const event = { calendar, base: 0, title: "Review", start: Date.now(), end: Date.now() + 3600000, video: 1 };
+    assert.equal((await run("ada", "schedule", event)).code, "not_found");
+    assert.equal((await run("mei", "schedule", { ...event, title: "  " })).code, "invalid");
+    assert.equal((await run("mei", "schedule", { ...event, end: event.start })).code, "invalid");
+    assert.ok((await run("mei", "schedule", event)).ok);
+    const [item] = (await find("victoria")).meetings;
+    assert.ok(item.room.startsWith("call_"));
+    const edit = { ...event, meeting: item.id, base: 1, title: "Update" };
+    assert.equal((await run("victoria", "schedule", edit)).code, "denied");
+    assert.ok((await run("mei", "schedule", edit)).ok);
+    assert.equal((await find("mei")).meetings[0].room, item.room);
+    assert.equal((await run("mei", "schedule", edit)).code, "rejected");
+    assert.equal((await run("mei", "remove_calendar", { calendar })).code, "rejected");
+    assert.ok((await run("mei", "cancel_meeting", { calendar, meeting: item.id, base: 2 })).ok);
+    assert.ok((await run("mei", "remove_calendar", { calendar })).ok);
+    assert.ok(!await find("mei"));
+    assert.equal((await run("lena", "start_call", { channel: "chan_finance" })).code, "not_found");
+    assert.equal((await run("mei", "post", { channel: "chan_finance", text: "Join", about: item.room })).code, "invalid");
+    assert.ok((await run("mei", "start_call", { channel: "chan_finance" })).ok);
+    await c.agree();
+  },
   async approvals(c) {
     const made = await c.order("ada");
     assert.ok(made.ok, JSON.stringify(made));
@@ -370,7 +453,7 @@ const scenarios = {
     const say = (p, text) => run(p, "desk.post", { channel: "chan_everyone", text });
     assert.ok((await say("atlas", "hello")).ok);
     const last = (await rows("ada", "desk.chat")).at(-1);
-    assert.deepEqual([last.author, last.for, last.text], ["agent_atlas", "person_nadia", "hello"]);
+    assert.deepEqual([last.author, last.for, last.text], ["agent_atlas", "team_people", "hello"]);
     const org = (p, name, body) => c.client.command(c.who[p], "org", name, body);
     assert.equal((await org("ada", "org.end_agent", { agent: "agent_forge07" })).code, "denied");
     assert.ok((await org("nadia", "org.end_agent", { agent: "agent_forge07" })).ok);
@@ -571,7 +654,7 @@ const scenarios = {
     assert.ok((await block("victoria", "edit_block", { block: "new1", base: 1, content: "" })).ok);
     assert.ok(!(await art("nadia", "art_onboarding")).blocks.some((b) => b.id === "new1"));
     const made = await run("scribe12", "desk.make_artifact", { channel: "chan_people", kind: "slides", title: "New", blocks: JSON.stringify(["# One", "# Two"]) });
-    assert.deepEqual((await art("nadia", `art_${made.id.slice(4)}`)).blocks.map((b) => [b.content, b.by, b.for]), [["# One", "agent_scribe12", "person_nadia"], ["# Two", "agent_scribe12", "person_nadia"]]);
+    assert.deepEqual((await art("nadia", `art_${made.id.slice(4)}`)).blocks.map((b) => [b.content, b.by, b.for]), [["# One", "agent_scribe12", "team_people"], ["# Two", "agent_scribe12", "team_people"]]);
 
     const rules = (await c.client.query(c.who.lena, "org", "org.policies")).answer.rules;
     assert.ok(rules.length > 40 && rules.every((r) => r.about && r.kind && r.text.includes("@id")), JSON.stringify(rules[0]));

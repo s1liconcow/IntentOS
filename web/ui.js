@@ -1,5 +1,5 @@
 // Small pieces every window uses.
-import { AGENTS, PEOPLE } from "./seed.js";
+import { AGENTS, IDENTITIES, PEOPLE } from "./seed.js";
 
 export const $ = (id) => document.getElementById(id);
 const flat = (children) => children.flat(3).filter((c) => c != null && c !== false && c !== "");
@@ -22,6 +22,7 @@ export function svg(tag, attrs = {}, ...children) {
 }
 
 const PATHS = {
+  video: "M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2zM16 10l6-4v12l-6-4",
   pause: "M8 5v14M16 5v14",
   resume: "M6 4l13 8-13 8z",
   world: "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M2 12h20M12 2c-6 5-6 15 0 20M12 2c6 5 6 15 0 20",
@@ -85,7 +86,7 @@ export const onDay = (s) => new Date(`${s}T12:00:00`);
 export const shortDay = (s) => onDay(s).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 export const clock = (micros) => new Date(micros / 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-const known = new Map([...PEOPLE, ...AGENTS].map((p) => [p.id, p]));
+const known = new Map([...PEOPLE, ...IDENTITIES, ...AGENTS].map((p) => [p.id, p]));
 // Keep the original enrollment fixtures immutable for fresh clusters.
 export function syncDirectory(rows) {
   for (const p of rows) known.set(p.id, p);

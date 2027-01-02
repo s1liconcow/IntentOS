@@ -5,7 +5,7 @@ version = "0.1.0"
 
 [cells]
 class     = "desk"
-tables    = ["app", "record", "project", "price", "meter", "work", "step", "channel", "message", "artifact", "block", "job", "revision", "review", "listing", "prompt", "exchange"]
+tables    = ["app", "record", "project", "price", "meter", "work", "step", "channel", "message", "artifact", "block", "job", "revision", "review", "listing", "prompt", "exchange", "calendar", "meeting"]
 linger_ms = 20
 
 [objects.app]
@@ -27,6 +27,9 @@ view  = "view_channel"
 [objects.art]
 label = "internal"
 view  = "view_channel"
+[objects.cal]
+label = "internal"
+view  = "view_calendar"
 
 [commands."desk.import"]
 action = "import"
@@ -123,6 +126,45 @@ text    = { type = "string", min = 1, max = 2000 }
 thread  = { type = "string", min = 1, max = 80, optional = true }
 about   = { type = "string", min = 1, max = 80, optional = true }
 
+[commands."desk.start_call"]
+action = "start_call"
+object = "channel"
+[commands."desk.start_call".body]
+channel = { type = "string", min = 1, max = 120 }
+
+[commands."desk.add_calendar"]
+action = "schedule"
+object = "channel"
+[commands."desk.add_calendar".body]
+channel = { type = "string", min = 1, max = 120 }
+name = { type = "string", min = 1, max = 60 }
+
+[commands."desk.remove_calendar"]
+action = "schedule"
+object = "calendar"
+[commands."desk.remove_calendar".body]
+calendar = { type = "string", min = 1, max = 80 }
+
+[commands."desk.schedule"]
+action = "schedule"
+object = "calendar"
+[commands."desk.schedule".body]
+calendar = { type = "string", min = 1, max = 80 }
+meeting = { type = "string", min = 1, max = 80, optional = true }
+base = { type = "integer", min = 0, max = 1_000_000 }
+title = { type = "string", min = 1, max = 100 }
+start = { type = "integer", min = 1, max = 4_102_444_800_000 }
+end = { type = "integer", min = 1, max = 4_102_444_800_000 }
+video = { type = "integer", min = 0, max = 1 }
+
+[commands."desk.cancel_meeting"]
+action = "schedule"
+object = "calendar"
+[commands."desk.cancel_meeting".body]
+calendar = { type = "string", min = 1, max = 80 }
+meeting = { type = "string", min = 1, max = 80 }
+base = { type = "integer", min = 1, max = 1_000_000 }
+
 [commands."desk.make_artifact"]
 action = "make_artifact"
 object = "channel"
@@ -179,6 +221,9 @@ rows   = true
 offers = ["desk.post"]
 [queries."desk.chat"]
 rows   = true
+[queries."desk.calendars"]
+rows = true
+offers = ["desk.schedule"]
 [queries."desk.artifacts"]
 rows   = true
 offers = ["desk.edit_block"]
